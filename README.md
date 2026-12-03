@@ -47,7 +47,12 @@ model at once:
 | Show | Use for |
 |---|---|
 | **Patches** | SketchUp's own exports (zoomed-out views where the repeat shows) |
-| **Original faces** | Twinmotion and Enscape: they get the plain faces with the plain texture, so their own materials, tiling and grunge work as usual |
+| **Original faces** | Twinmotion with a material that has a grid or pattern (brick, pavers, tile): on patches it comes out in rotated pieces |
+
+Tested in Twinmotion (0.1.3): with **Patches** showing, Twinmotion materials
+swapped onto them follow the patch positions too. For organic materials (gravel,
+grass) that **removes the repeat in Twinmotion as well**. For grid materials it
+breaks the pattern up, so show Original faces for those.
 
 Nothing is deleted either way. It's ordinary tag visibility, so you can also do
 it in the Tags panel, and **scenes remember it**: if you use scenes, update the
@@ -110,9 +115,10 @@ texture's own seams); Mirror only would show them as lines.
   unique, so the copies aren't changed.
 - It warns before making more than about 2,000 patches. Use a bigger patch size
   for very large areas.
-- The patches are ordinary faces with ordinary texture positions. Twinmotion
-  keeps the same material on them, but its own tiling would follow each patch's
-  random position, so show **Original faces** before going to Twinmotion.
+- The patches are ordinary faces with ordinary texture positions, imported by
+  Twinmotion as a group named *Anti-Tile_patches*. A material swapped onto them
+  in Twinmotion follows each patch's random position (good for gravel and grass,
+  bad for brick or pavers).
 
 ## For development
 
