@@ -229,7 +229,7 @@
                               varSizeFt: o.varSizeFt, grunge: o.grunge, grungeStrength: o.grungeStrength, grungeSizeFt: o.grungeSizeFt, grungeColor: o.grungeColor }; }
 
   function bakePreview(o) {
-    const P = previewSize(o), pl = B.plan(S.model, opts(o), P), c = canvas(P, P), g = c.getContext("2d");
+    const P = previewSize(o), pl = B.plan(model(o, P), opts(o), P), c = canvas(P, P), g = c.getContext("2d");
     const id = g.createImageData(P, P);
     B.bakeRect(pl, 0, 0, P, P, id.data); g.putImageData(id, 0, 0);
     return c;
@@ -254,7 +254,7 @@
     const cv = $("cvClose"); cv.width = cv.height = CLOSE;
     const key = bakeKey(o) + o.outSize;
     if (S.closeKey !== key) {
-      const pl = B.plan(S.model, opts(o), o.outSize), g = cv.getContext("2d"), id = g.createImageData(CLOSE, CLOSE);
+      const pl = B.plan(model(o, o.outSize), opts(o), o.outSize), g = cv.getContext("2d"), id = g.createImageData(CLOSE, CLOSE);
       // Over the seam corner, so a seam would show right in the middle.
       B.bakeRect(pl, o.outSize - CLOSE / 2, o.outSize - CLOSE / 2, CLOSE / 2, CLOSE / 2, tmp(CLOSE / 2));
       const parts = [[o.outSize - CLOSE / 2, o.outSize - CLOSE / 2, 0, 0], [0, o.outSize - CLOSE / 2, CLOSE / 2, 0], [o.outSize - CLOSE / 2, 0, 0, CLOSE / 2], [0, 0, CLOSE / 2, CLOSE / 2]];
@@ -269,6 +269,8 @@
     pat.setTransform(new DOMMatrix().scale(scale)); sg.imageSmoothingQuality = "high"; sg.fillStyle = pat; sg.fillRect(0, 0, CLOSE, CLOSE);
     $("closeLabel").textContent = `about ${ft(CLOSE / outPpf)} across, at ${o.outSize >= 1024 ? Math.round(o.outSize / 1024) + "K" : o.outSize} output; the middle is where the bake repeats`;
   }
+  // Source shrunk to the bake's pixels per tile (see bake.js modelFor).
+  function model(o, size) { return B.modelFor(S.data, size, o.tiles, S.models); }
   function tmp(n) { return new Uint8ClampedArray(n * n * 4); }
 
   let timer = 0;
@@ -294,7 +296,8 @@
     await pause();
     S.src = img; S.full = null;
     const t = performance.now();
-    S.model = B.prepare(imageData(img));
+    S.data = imageData(img); S.models = {};
+    S.model = B.modelFor(S.data, S.data.width, 1, S.models);
     console.log("prepare", Math.round(performance.now() - t), "ms");
     $("thumb").src = (img.toDataURL ? img : (() => { const c = canvas(img.width, img.height); c.getContext("2d").drawImage(img, 0, 0); return c; })()).toDataURL();
     $("srcName").textContent = name;
@@ -316,7 +319,7 @@
     status("Baking...");
     await pause();
     try {
-      const pl = B.plan(S.model, opts(o), N), c = canvas(N, N), g = c.getContext("2d");
+      const pl = B.plan(model(o, N), opts(o), N), c = canvas(N, N), g = c.getContext("2d");
       for (let y = 0; y < N; y += strip) {
         const h = Math.min(strip, N - y), id = new ImageData(N, h);
         B.bakeRect(pl, 0, y, N, h, id.data); g.putImageData(id, 0, y);

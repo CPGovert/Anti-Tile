@@ -121,6 +121,42 @@
     return { width: w, height: h, gauss, inv, mean, axes };
   }
 
+  // Area-average downscale (each output pixel = mean of the source area it
+  // covers, with wrap-around since the source tiles).
+  function downsample(img, w, h) {
+    const sw = img.width, sh = img.height, src = img.data, out = new Uint8ClampedArray(w * h * 4);
+    const fx = sw / w, fy = sh / h;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const x0 = x * fx, x1 = x0 + fx, y0 = y * fy, y1 = y0 + fy;
+      let r = 0, g = 0, b = 0, tw = 0;
+      for (let yy = Math.floor(y0); yy < y1; yy++) {
+        const wy = Math.min(yy + 1, y1) - Math.max(yy, y0); if (wy <= 0) continue;
+        for (let xx = Math.floor(x0); xx < x1; xx++) {
+          const wx = Math.min(xx + 1, x1) - Math.max(xx, x0); if (wx <= 0) continue;
+          const p = ((yy % sh) * sw + (xx % sw)) * 4, wgt = wx * wy;
+          r += src[p] * wgt; g += src[p + 1] * wgt; b += src[p + 2] * wgt; tw += wgt;
+        }
+      }
+      const q = (y * w + x) * 4; out[q] = r / tw; out[q + 1] = g / tw; out[q + 2] = b / tw; out[q + 3] = 255;
+    }
+    return { width: w, height: h, data: out };
+  }
+
+  // The prepared source for a bake of `size` px covering `tiles` tiles. When
+  // the bake has fewer pixels per tile than the source, the source is shrunk
+  // to match first; sampling the full-size source point by point aliases
+  // (grainy "worms" instead of soft, correct detail - Chris's 240' bake).
+  function modelFor(img, size, tiles, cache) {
+    const per = size / tiles;
+    let w = img.width, h = img.height;
+    if (per < w * 0.9) { w = Math.max(8, Math.round(per)); h = Math.max(8, Math.round(per * img.height / img.width)); }
+    const key = w + "x" + h;
+    if (cache && cache[key]) return cache[key];
+    const m = prepare(w === img.width && h === img.height ? img : downsample(img, w, h));
+    if (cache) cache[key] = m;
+    return m;
+  }
+
   // ---------------------------------------------------------------- noise
   // Value noise that repeats every `per` lattice cells (per is a whole number).
   function vnoise(seed, x, y, per) {
@@ -317,5 +353,5 @@
     return { width: size, height: size, data: bakeRect(pl, 0, 0, size, size, new Uint8ClampedArray(size * size * 4)) };
   }
 
-  return { mix, hash, float, phi, phiInv, eigen3, prepare, plan, bakeRect, bake, fbm, waves, waveAt, grid, DEFAULTS, LUT };
+  return { mix, hash, float, phi, phiInv, eigen3, prepare, downsample, modelFor, plan, bakeRect, bake, fbm, waves, waveAt, grid, DEFAULTS, LUT };
 });

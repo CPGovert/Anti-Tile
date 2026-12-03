@@ -123,3 +123,24 @@ test("grid fits the bake exactly (even rows, near-equilateral)", () => {
     assert.ok(ratio > 0.8 && ratio < 1.25, `${t} ${cell}: ${ratio}`);
   }
 });
+
+test("a bake with fewer pixels per tile than the source averages instead of aliasing", () => {
+  // 1-pixel checkerboard: correctly shrunk it is flat grey; point-sampled it's noise.
+  const n = 64, d = new Uint8ClampedArray(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = (x + y) % 2 ? 230 : 30, p = (y * n + x) * 4; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255; }
+  const img = { width: n, height: n, data: d }, tiles = 16, size = 128; // 8 px per tile, source has 64
+  const naive = stats(B.bake(B.prepare(img), Object.assign({ tiles }, PLAIN), size));
+  const m = B.modelFor(img, size, tiles);
+  assert.equal(m.width, 8);
+  const good = stats(B.bake(m, Object.assign({ tiles }, PLAIN), size));
+  assert.ok(naive.sd[0] > 40, `point sampling is noisy: ${naive.sd[0]}`);
+  assert.ok(good.sd[0] < 3, `shrunk first: flat (${good.sd[0]})`);
+  assert.ok(Math.abs(good.mean[0] - 130) < 3, `same average colour: ${good.mean[0]}`);
+});
+
+test("modelFor keeps the full source when the bake is as sharp, and caches", () => {
+  const cache = {};
+  const a = B.modelFor(SRC, 1024, 8, cache), b = B.modelFor(SRC, 1024, 8, cache);
+  assert.equal(a.width, SRC.width);
+  assert.equal(a, b);
+});

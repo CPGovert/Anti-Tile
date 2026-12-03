@@ -133,6 +133,8 @@ root. Extension Manager → Install Extension installs it.
   **Anything baked repeats with the bake:** at 40' the grunge showed as a 5x5 grid
   over 200'. For zoomed-out exports cover far more ground (8K over 200' = 41 px/ft,
   a 200'-wide export needs ~10). CPU 8K bake ~20 s in Chromium.
+  **Shrink the source to the bake's px/tile first** (`modelFor`): point-sampling
+  a sharper source aliased into grainy worms.
 - ruby.sketchup.com is on the environment's allowed hosts: check API names there.
 - Template bug noticed: `new_extension.py` also rewrites CLAUDE.md's "has it been
   renamed?" sentence, so it names the new file. Fix in the template.
