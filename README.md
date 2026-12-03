@@ -1,35 +1,90 @@
-# SketchUp extension template
+# Anti-Tile
 
-Starting point for a new SketchUp (.rbz) extension, with everything learned
-building 4D Schedule, Path Array and Sort & Rename already in place:
+A SketchUp extension that hides visible texture repetition on big ground
+surfaces (gravel, dirt, grass, asphalt, large concrete slabs), similar to
+Twinmotion's texture randomization. It's made for organic, noise-like textures;
+it isn't meant for bricks, pavers, tiles or wood planks.
 
-- loader + main.rb with a toolbar button, Extensions menu and right-click item
-- an HtmlDialog panel wired both ways, with a version handshake that warns
-  when SketchUp needs a restart after an update
-- one-undo-step operations, attribute storage, geometry measured in the open
-  group's axes
-- `tools/build.py` to make the .rbz, `tools/render_icons.py` for icons
-- tests that run without SketchUp (Ruby API stand-in + headless browser panel)
-- `CLAUDE.md` so a new Claude Code session knows the conventions and
-  Chris's preferences from the start
+| Plain repeat | Random patches | Mirror only |
+|---|---|---|
+| ![](docs/preview_plain.png) | ![](docs/preview_random.png) | ![](docs/preview_mirror.png) |
 
-![Example panel](docs/panel.png)
+**Status: Phase 1.** Patch Randomizer works. *Bake Non-Repeating Material* is
+the next phase (its button already exists and says so).
 
-## Start a new extension
+## Install
 
-1. On GitHub: **Use this template → Create a new repository** (e.g.
-   `sketchup-fence-builder`, Private).
-2. Open a Claude Code session on the new repo and say what the tool should do.
-   The first step it takes is `python3 tools/new_extension.py "Fence Builder"`,
-   which renames everything (`cg_my_tool` → `cg_fence_builder`, `MyTool` →
-   `FenceBuilder`, "My Tool" → "Fence Builder").
-3. Build with `python3 tools/build.py --check --release`, install the .rbz from
-   `releases/`, **restart SketchUp**.
+1. Download `releases/cg_anti_tile-<version>.rbz`.
+2. SketchUp: **Extensions > Extension Manager > Install Extension**, pick the .rbz.
+3. **Restart SketchUp.** (SketchUp keeps the old version loaded until you do;
+   the panel warns you if you forget.)
 
-## Commands
+Needs SketchUp 2022 or newer (Windows or Mac).
+
+## Use: Patch Randomizer
+
+1. Paint the ground with a textured material (or pick one in the Materials panel).
+2. Select the ground face(s). You can also select a group or component: then
+   every face inside it painted with that material is used.
+3. Click **Patch Randomize** (toolbar, Extensions > Anti-Tile, or right-click).
+4. Adjust the settings while watching the preview (*Anti-Tile* vs *Plain repeat*),
+   then click **Randomize patches**.
+
+Each face is replaced by a group named *Anti-Tile patches*. Inside it, the face
+is split into irregular patches, and each patch gets its own texture offset,
+rotation and slight scale change. The split lines are softened so they don't
+show. **One Ctrl+Z undoes the whole thing.**
+
+To change it later, click the group once, then **Re-randomize / Edit**: change
+settings and **Apply to group**, or **Re-randomize** for a fresh seed. The
+right-click menu also has *Re-randomize*. Settings are stored on the group,
+so this works after saving and reopening the model.
+
+### Settings
+
+| Setting | What it does |
+|---|---|
+| Material | Source material. Follows the Materials panel selection; the list shows every textured material in the model. |
+| Mode | **Random patches**: offset, rotation and scale per patch. Breaks up repetition best, but there are faint seams between patches. **Mirror only**: flips whole rows and columns of tiles. No seams on a seamless texture, but less variety. |
+| Patch size | In model units. Default is 3 × the texture's size. Bigger means fewer seams; smaller means more variety. |
+| Offset | How far each patch's texture slides, as % of one tile (100% = anywhere). |
+| Rotation | ± degrees. 180 = any direction. |
+| Scale | ± % size change per patch (up to 15%). |
+| Seed | Same seed, same result. 🎲 picks a new one. |
+
+### Recommended settings
+
+| Surface | Mode | Patch size | Offset | Rotation | Scale |
+|---|---|---|---|---|---|
+| Gravel / dirt | Random | 2-3 × texture | 100% | ±180° | ±8% |
+| Grass (no mowing stripes) | Random | 3-4 × texture | 100% | ±180° | ±10% |
+| Asphalt | Random | 3 × texture | 100% | ±180° (±15° if it has streaks) | ±5% |
+| Concrete, broom finish or directional | Mirror only, or Random with ±5° | 4 × texture | 100% | ±0-5° | ±3% |
+| Concrete, mottled / polished slab | Random | 4 × texture | 100% | ±180° | ±5% |
+
+If the panel says the texture **may not be seamless**, use Random (it hides the
+texture's own seams); Mirror only would show them as lines.
+
+### Good to know
+
+- **Repainting a patch with the Paint Bucket resets that patch's random
+  position.** To change the material, use Edit and pick the new material there.
+- Faces you select directly are replaced in place. For groups or components that
+  have copies elsewhere, Anti-Tile asks first and then makes the selected ones
+  unique, so the copies aren't changed.
+- It warns before making more than about 2,000 patches. Use a bigger patch size
+  for very large areas.
+- The patches are ordinary faces with ordinary texture positions, so they export
+  to Enscape and Twinmotion like anything else.
+
+## For development
 
 | | |
 |---|---|
+| Test everything | `tests/run_all.sh` |
 | Build | `python3 tools/build.py --check` (add `--release` to keep a copy in `releases/`) |
-| Test | `tests/run_all.sh` |
 | Icons | `python3 tools/render_icons.py` |
+
+The pure logic (layouts, UV math, random numbers) lives in
+`src/cg_anti_tile/logic/` and is tested with plain Ruby. See `CLAUDE.md` and
+`TESTING.md`.

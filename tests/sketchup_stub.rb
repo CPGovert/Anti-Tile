@@ -4,7 +4,7 @@
 # SketchUp - this catches logic errors, typos and crashes early.
 #
 #   require_relative "sketchup_stub"
-#   load_extension("path/to/src/cg_my_tool/main.rb")
+#   load_extension("path/to/src/cg_anti_tile/main.rb")
 
 require "json"
 
@@ -216,6 +216,263 @@ module UI
     def bring_to_front; end
     def set_size(*) end
     def set_position(*) end
+  end
+end
+
+
+# ----------------------------------------------------------------------------
+# Faces, edges, materials - enough for Anti-Tile's patch mode. Faces are
+# stored as loops of points; add_line records lines but does NOT split faces
+# (the split itself is SketchUp's job and has to be checked in SketchUp).
+
+require "tmpdir"
+
+MB_OK = 0
+MB_YESNO = 4
+IDOK = 1
+IDYES = 6
+IDNO = 7
+
+class String
+  # "120", "10'", "36\"", "2m", "500mm" -> inches (a Float stands in for Length)
+  def to_l
+    t = strip
+    v = Float(t[/\A-?[\d.]+/] || raise(ArgumentError, "bad length"))
+    case t
+    when /mm\z/ then v / 25.4
+    when /cm\z/ then v / 2.54
+    when /m\z/ then v / 0.0254
+    when /'\z/ then v * 12
+    else v
+    end
+  end
+end
+
+module Geom
+  class Vector3d
+    def transform(t) Vector3d.new(*t.m.map { |r| r[0] * x + r[1] * y + r[2] * z }) end
+    def reverse; Vector3d.new(-x, -y, -z) end
+  end
+
+  class PolygonMesh
+    def initialize(tris) @tris = tris end
+    def count_polygons; @tris.size end
+    def polygon_points_at(i) @tris[i - 1] end
+  end
+end
+
+module UI
+  @answers = []
+  class << self
+    attr_reader :answers
+    # Queue answers with UI.answers << IDNO; default is "Yes"/"OK".
+    def messagebox(msg, type = MB_OK, *_)
+      @messages << msg
+      a = @answers.shift
+      a || (type == MB_YESNO ? IDYES : IDOK)
+    end
+  end
+end
+
+module Sketchup
+  class MaterialsObserver; end
+
+  class Entity
+    attr_accessor :parent_entities
+    def erase!
+      @erased = true
+      parent_entities&.delete(self)
+      true
+    end
+    def valid?; !@erased end
+    def deleted?; !!@erased end
+    def model; Sketchup.active_model end
+  end
+
+  class Texture
+    attr_reader :width, :height, :filename
+    def initialize(w, h, filename = "gravel.jpg") @width, @height, @filename = w, h, filename end
+    def valid?; true end
+    def write(path, _colorize = false) File.binwrite(path, "\xFF\xD8\xFF\xE0fakejpeg".b); true end
+  end
+
+  class Material < Entity
+    attr_accessor :name, :texture
+    def initialize(name, texture = nil) @name, @texture = name, texture end
+    def display_name; @name end
+  end
+
+  class Materials
+    include Enumerable
+    attr_accessor :current
+    def initialize; @list = [] end
+    def add(name, texture = nil) m = Material.new(name, texture); @list << m; m end
+    def [](name) name.is_a?(Integer) ? @list[name] : @list.find { |m| m.name == name } end
+    def each(&b) @list.each(&b) end
+    def to_a; @list.dup end
+    def size; @list.size end
+    def add_observer(o) (@observers ||= []) << o; true end
+  end
+
+  class Vertex < Entity
+    attr_reader :position
+    def initialize(p) @position = p end
+  end
+
+  class Loop < Entity
+    attr_reader :vertices
+    def initialize(pts, outer) @vertices = pts.map { |p| Vertex.new(p) }; @outer = outer end
+    def outer?; @outer end
+  end
+
+  class Edge < Entity
+    attr_accessor :soft, :smooth, :hidden
+    attr_reader :start_pt, :end_pt
+    def initialize(a, b, faces = []) @start_pt, @end_pt, @faces = a, b, faces end
+    def start; Vertex.new(@start_pt) end
+    def end; Vertex.new(@end_pt) end
+    def faces; @faces.reject(&:deleted?) end
+    def add_face(f) @faces << f end
+  end
+
+  # Records the UV mapping position_material was given and answers UVHelper
+  # queries from it, so tests can check that the point pairs are consistent.
+  class UVHelper
+    def initialize(front, back) @front, @back = front, back end
+    def get_front_UVQ(p) UVHelper.solve(@front, p) end
+    def get_back_UVQ(p) UVHelper.solve(@back, p) end
+
+    def self.solve(pts, p)
+      raise "no mapping" unless pts
+      m0, uv0, m1, uv1, m2, uv2 = pts
+      e1 = [m1.x - m0.x, m1.y - m0.y, m1.z - m0.z]
+      e2 = [m2.x - m0.x, m2.y - m0.y, m2.z - m0.z]
+      d = [p.x - m0.x, p.y - m0.y, p.z - m0.z]
+      dot = ->(a, b) { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+      a11 = dot.(e1, e1); a12 = dot.(e1, e2); a22 = dot.(e2, e2)
+      b1 = dot.(d, e1); b2 = dot.(d, e2)
+      det = a11 * a22 - a12 * a12
+      al = (b1 * a22 - b2 * a12) / det
+      be = (a11 * b2 - a12 * b1) / det
+      Geom::Point3d.new(uv0.x + al * (uv1.x - uv0.x) + be * (uv2.x - uv0.x),
+                        uv0.y + al * (uv1.y - uv0.y) + be * (uv2.y - uv0.y), 1.0)
+    end
+  end
+
+  class Face < Entity
+    attr_accessor :material, :back_material, :layer
+    attr_reader :loops, :positioned, :edges
+    def initialize(outer, holes = [])
+      @loops = [Loop.new(outer, true)] + holes.map { |h| Loop.new(h, false) }
+      @positioned = {}
+      @edges = @loops.flat_map { |l| v = l.vertices.map(&:position); v.each_with_index.map { |a, i| Edge.new(a, v[(i + 1) % v.size], [self]) } }
+    end
+    def outer_loop; @loops.first end
+    def vertices; @loops.flat_map(&:vertices) end
+    def parent; parent_entities.owner end
+    def normal
+      pts = outer_loop.vertices.map(&:position)
+      n = [0.0, 0.0, 0.0]
+      pts.each_with_index do |a, i|
+        b = pts[(i + 1) % pts.size]
+        n[0] += (a.y - b.y) * (a.z + b.z); n[1] += (a.z - b.z) * (a.x + b.x); n[2] += (a.x - b.x) * (a.y + b.y)
+      end
+      l = Math.sqrt(n.sum { |c| c * c })
+      Geom::Vector3d.new(*n.map { |c| c / l })
+    end
+    def reverse!
+      @loops = @loops.map { |l| Loop.new(l.vertices.map(&:position).reverse, l.outer?) }
+      @reversed = !@reversed
+      self
+    end
+    def position_material(mat, pts, front)
+      raise ArgumentError, "points must be 2, 4, 6 or 8" unless [2, 4, 6, 8].include?(pts.size)
+      Sketchup.active_model.positions << [self, mat, front]
+      @positioned[front] = pts
+      self
+    end
+    def get_UVHelper(_f = true, _b = true, *_) UVHelper.new(@positioned[true], @positioned[false]) end
+    def mesh(_flags = 0)
+      v = outer_loop.vertices.map(&:position)
+      Geom::PolygonMesh.new((1...v.size - 1).map { |i| [v[0], v[i], v[i + 1]] })
+    end
+    def area; 0.0 end
+  end
+
+  class EntitiesBuilder
+    def initialize(ents) @ents = ents end
+    def add_face(outer, holes: []) @ents.add_face_entity(Face.new(outer, holes)) end
+  end
+
+  class Entities
+    attr_accessor :owner
+    def lines; @lines ||= [] end
+    def add_face_entity(f) f.parent_entities = self; self << f; f end
+    def add_face(*pts) add_face_entity(Face.new(pts.flatten)) end
+    def build; yield EntitiesBuilder.new(self); end
+    def add_line(a, b) e = Edge.new(a, b); e.parent_entities = self; self << e; lines << [a, b]; e end
+    def add_group(*_)
+      d = ComponentDefinition.new("Group")
+      g = Group.new(d)
+      g.parent_entities = self
+      self << g
+      g
+    end
+    def clear!; each { |e| e.instance_variable_set(:@erased, true) }; clear; lines.clear; true end
+    # Edges stand in for the faces' own edges too.
+    def to_a; super + grep(Face).flat_map(&:edges) end
+  end
+
+  class ComponentDefinition
+    def entities; @entities ||= Entities.new.tap { |e| e.owner = self } end
+    def instances; @instances ||= [] end
+  end
+
+  class Drawingelement
+    alias_method :_init_de, :initialize
+    def initialize(*a)
+      _init_de(*a)
+      definition.instances << self if definition.respond_to?(:instances)
+    end
+    def make_unique
+      return self if definition.instances.size < 2
+      old = definition
+      old.instances.delete(self)
+      @definition = ComponentDefinition.new(old.name + "#1", old.bounds)
+      @definition.instances << self
+      old.entities.each do |e|
+        next unless e.is_a?(Face)
+        f = Face.new(e.outer_loop.vertices.map(&:position), e.loops[1..].map { |l| l.vertices.map(&:position) })
+        f.material = e.material
+        f.back_material = e.back_material
+        @definition.entities.add_face_entity(f)
+      end
+      self
+    end
+  end
+
+  class View
+    attr_reader :invalidated
+    def invalidate; @invalidated = true; self end
+  end
+
+  class Model
+    attr_writer :active_entities
+    attr_accessor :active_path
+    def materials; @materials ||= Materials.new end
+    def entities; @entities ||= Entities.new.tap { |e| e.owner = self } end
+    def active_entities; @active_entities || entities end
+    def active_view; @view ||= View.new end
+    def positions; @positions ||= [] end
+  end
+
+  @defaults = {}
+  class << self
+    attr_reader :defaults
+    def write_default(section, key, value) @defaults[[section, key]] = value; true end
+    def read_default(section, key, default = nil) @defaults.fetch([section, key], default) end
+    def format_length(x) "#{x.to_f.round(2)}\"" end
+    def temp_dir; Dir.tmpdir end
   end
 end
 

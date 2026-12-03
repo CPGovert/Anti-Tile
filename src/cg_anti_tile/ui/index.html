@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Anti-Tile</title>
+<style>
+  :root { --bg: #f7f7f8; --panel: #fff; --line: #dcdfe4; --text: #1d2026; --muted: #6b717b; --accent: #1a73c9; --warn: #c0392b; --amber: #b7791f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); }
+  header { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; align-items: baseline; gap: 8px; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .ver { color: var(--muted); font-size: 11px; }
+  nav { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 8px; }
+  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; color: var(--muted); }
+  nav button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 12px 14px 70px; }
+  section { display: none; } section.on { display: block; }
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .row > label:first-child { width: 92px; flex: none; color: var(--muted); }
+  .row input[type=range] { flex: 1; }
+  .row .val { width: 50px; text-align: right; font-variant-numeric: tabular-nums; }
+  select, input[type=text], input[type=number] { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  select { flex: 1; min-width: 0; }
+  #patchSize { width: 110px; } #seed { width: 96px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.small { padding: 3px 8px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .warnline { color: var(--amber); font-size: 12px; margin: -4px 0 8px 100px; }
+  .warnline:empty { display: none; }
+  .modes { display: flex; gap: 14px; }
+  .dim { opacity: .4; pointer-events: none; }
+  #sel { padding: 7px 10px; background: #eef4fb; border-radius: 4px; margin-bottom: 10px; }
+  #sel.edit { background: #fff4e0; }
+  .preview { position: relative; background: #2b2f36; border-radius: 4px; overflow: hidden; margin: 4px 0 6px; }
+  .preview canvas { display: block; width: 100%; height: 300px; }
+  .preview .tag { position: absolute; left: 8px; top: 6px; color: #fff; font-size: 11px; text-shadow: 0 1px 2px #000; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 3px 9px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .actions .spacer { flex: 1; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+  #toast { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 8px 12px; border-radius: 4px; background: #2b2f36; color: #fff; display: none; z-index: 5; }
+  #toast.warn { background: var(--warn); }
+</style>
+</head>
+<body>
+<header><h1>Anti-Tile</h1><span class="ver" id="ver"></span></header>
+<nav><button id="tPatch" class="on">Patch Randomizer</button><button id="tBake">Bake Material</button></nav>
+<main>
+<section id="pPatch" class="on">
+  <div id="sel">Nothing selected</div>
+
+  <div class="row"><label for="material">Material</label><select id="material"></select></div>
+  <div class="row"><label></label><span class="note" id="tileInfo"></span></div>
+  <div class="warnline" id="seamWarn"></div>
+
+  <div class="row"><label>Mode</label>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="random" checked> Random patches</label>
+      <label><input type="radio" name="mode" value="mirror"> Mirror only</label>
+    </div>
+  </div>
+  <div class="row"><label></label><span class="note" id="modeNote"></span></div>
+
+  <div class="row"><label for="patchSize">Patch size</label><input type="text" id="patchSize"><span class="note" id="patchTiles"></span></div>
+  <div id="randomOnly">
+    <div class="row"><label for="offset">Offset</label><input type="range" id="offset" min="0" max="100" step="1"><span class="val" id="offsetV"></span></div>
+    <div class="row"><label for="rotation">Rotation</label><input type="range" id="rotation" min="0" max="180" step="1"><span class="val" id="rotationV"></span></div>
+    <div class="row"><label for="scale">Scale</label><input type="range" id="scale" min="0" max="15" step="1"><span class="val" id="scaleV"></span></div>
+  </div>
+  <div class="row"><label for="seed">Seed</label><input type="number" id="seed" min="0" step="1"><button class="small" id="bDice" title="New random seed">&#127922; New seed</button></div>
+
+  <div class="row" style="justify-content: space-between">
+    <div class="seg"><button id="vAfter" class="on">Anti-Tile</button><button id="vBefore">Plain repeat</button></div>
+    <label class="note"><input type="checkbox" id="showEdges" checked> Patch edges</label>
+  </div>
+  <div class="preview"><canvas id="cv"></canvas><span class="tag" id="pvTag"></span></div>
+  <div class="note" id="estimate"></div>
+  <div class="warnline" id="countWarn" style="margin-left:0"></div>
+
+  <div class="actions">
+    <button id="bReset">Reset to defaults</button>
+    <span class="spacer"></span>
+    <button id="bReroll" hidden>Re-randomize</button>
+    <button id="bUpdate" class="primary" hidden>Apply to group</button>
+    <button id="bApply" class="primary" disabled>Randomize patches</button>
+  </div>
+  <hr>
+  <p class="note">Each face is replaced by a group of patches; one Ctrl+Z undoes it.
+    Click a patch group and use <b>Re-randomize / Edit</b> to change it later.
+    Repainting a patch with the Paint Bucket resets that patch's random position.</p>
+</section>
+
+<section id="pBake">
+  <p><b>Bake Non-Repeating Material</b> comes in the next phase.</p>
+  <p class="note">It will make a new material (for example "Gravel (Anti-Tile 4K)") from the
+    selected one, with a large texture that has no visible repeat and no seams. Your original
+    material won't be changed.</p>
+  <p class="note">Tip for later: SketchUp shrinks big textures on screen unless
+    <b>Window &gt; Preferences &gt; Graphics &gt; Use maximum texture size</b> is on.</p>
+</section>
+</main>
+<div id="toast"></div>
+<script src="preview.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

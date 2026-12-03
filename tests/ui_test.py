@@ -1,54 +1,147 @@
 #!/usr/bin/env python3
 """Runs the real panel page in headless Chromium with a fake `window.sketchup`
-that answers like Ruby would. Checks the version handshake, the stale-install
-warning and a button round trip; saves a screenshot.
+that answers like Ruby would (the preview layouts come from the real Ruby
+logic). Checks the version handshake, preview drawing, modes, edit mode,
+the seamless warning and the button round trips; saves screenshots.
 
-    python3 tests/ui_test.py [screenshot.png]      (pip install playwright; playwright install chromium)
+    python3 tests/ui_test.py [screenshot_dir]      (pip install playwright)
 """
-import glob, os, re, sys
+import glob, json, os, re, subprocess, sys
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 html = glob.glob(os.path.join(ROOT, "src", "*", "ui", "index.html"))[0]
-version = re.search(r'const VERSION = "([^"]+)"', open(os.path.join(os.path.dirname(html), "app.js")).read()).group(1)
-shot = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "panel.png")
-os.makedirs(os.path.dirname(shot), exist_ok=True)
+version = re.search(r'const VERSION = "([^"]+)"', open(os.path.join(os.path.dirname(html), "app.js"), encoding="utf-8").read()).group(1)
+shots = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist")
+os.makedirs(shots, exist_ok=True)
+
+# Real layouts from the Ruby logic: an L-shaped slab with a hole.
+RUBY = r'''
+require "json"
+%w[rng geom2d frame settings layout].each { |f| require File.join(ARGV[0], f) }
+AT = CGTools::AntiTile
+t = 39.37
+loops = [[[0, 0], [1100, 0], [1100, 700], [550, 700], [550, 420], [0, 420]], [[180, 120], [180, 260], [380, 260], [380, 120]]]
+out = %w[random mirror].to_h do |mode|
+  l = AT::Layout.build(loops, t, t, AT::Settings.patch("mode" => mode, "patch_tiles" => 3, "seed" => 4))
+  [mode, { "source" => "faces", "loops" => loops, "tile" => [t, t], "patches" => l.patches, "estimate" => l.estimate,
+           "total" => l.estimate, "count" => 1, "patch_size" => l.patch_size, "patch_text" => "9' 10 1/8\"", "warn" => false }]
+end
+puts JSON.generate(out)
+'''
+logic = glob.glob(os.path.join(ROOT, "src", "*", "logic"))[0]
+LAYOUTS = json.loads(subprocess.run(["ruby", "-e", RUBY, logic], capture_output=True, text=True, check=True).stdout)
 
 FAKE = """
 window.__calls = [];
+window.__layouts = %s;
+// Tileable "gravel": stones drawn with wrap-around, so edges match.
+function gravel(seamless) {
+  const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d');
+  let s = 7; const r = () => (s = (s * 16807) %% 2147483647) / 2147483647;
+  g.fillStyle = '#8a7f70'; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 260; i++) {
+    const x = r() * n, y = r() * n, rad = 3 + r() * 9, v = 90 + r() * 110;
+    g.fillStyle = `rgb(${v},${v * .94},${v * .85})`;
+    for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) { g.beginPath(); g.ellipse(x + dx, y + dy, rad, rad * .7, r() * 3, 0, 7); g.fill(); }
+  }
+  g.fillStyle = 'rgba(40,30,20,.35)'; g.beginPath(); g.arc(70, 90, 34, 0, 7); g.fill(); // a memorable dark blotch
+  if (!seamless) { const gr = g.createLinearGradient(0, 0, n, 0); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(255,255,255,.6)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); }
+  return c.toDataURL('image/png');
+}
+const MATS = [{ name: 'Gravel', label: 'Gravel', tile: [39.37, 39.37], size: '3\\' 3 3/8" x 3\\' 3 3/8"' },
+              { name: 'Bad', label: 'Bad (not seamless)', tile: [39.37, 39.37], size: '3\\' 3 3/8"' }];
 window.sketchup = {
-  ready() { __calls.push('ready'); setTimeout(() => App.init({ version: window.__rubyVersion, selected: 3 }), 0); },
-  number() { __calls.push('number'); setTimeout(() => App.done({ count: 3 }), 0); },
+  ready() { __calls.push('ready'); setTimeout(() => App.init({ version: window.__rubyVersion, tab: 'patch', materials: MATS, current: 'Gravel',
+    selection: { faces: 1, instances: 0, groups: 0 }, settings: { patch_tiles: 3, seed: 4 },
+    defaults: { mode: 'random', patch_tiles: 3, offset: 100, rotation: 180, scale: 8, seed: 1 } }), 0); },
+  preview(j) { const a = JSON.parse(j); __calls.push('preview:' + a.settings.mode); setTimeout(() => App.preview(__layouts[a.settings.mode]), 0); },
+  texture(name) { __calls.push('texture:' + name); setTimeout(() => App.texture({ name, url: gravel(name === 'Gravel') }), 0); },
+  length(t) { __calls.push('length:' + t); setTimeout(() => App.length({ inches: 157.48 }), 0); },
+  apply(j) { __calls.push('apply:' + j); setTimeout(() => { App.done({ action: 'apply', faces: 1, patches: 61, check: true }); App.selection({ faces: 0, instances: 0, groups: 1, group: { source: 'Gravel', patches: 61, settings: JSON.parse(j).settings } }); }, 0); },
+  rerandomize() { __calls.push('rerandomize'); setTimeout(() => App.done({ action: 'rerandomize', groups: 1, patches: 58, seed: 777 }), 0); },
+  update(j) { __calls.push('update:' + j); },
+  save(j) { __calls.push('save'); },
   log(m) { __calls.push('log:' + m); },
 };
-"""
+""" % json.dumps(LAYOUTS)
+
 fails = 0
 def check(label, ok, detail=""):
     global fails
     fails += 0 if ok else 1
     print(("ok   " if ok else "FAIL ") + label + ("" if ok or not detail else f"  ({detail})"))
 
+CANVAS_VARIETY = """() => { const c = document.getElementById('cv'); const g = c.getContext('2d');
+  const d = g.getImageData(0, 0, c.width, c.height).data; const seen = new Set();
+  for (let i = 0; i < d.length; i += 4 * 97) seen.add(d[i] >> 3 << 10 | d[i + 1] >> 3 << 5 | d[i + 2] >> 3); return seen.size; }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     for ruby_version, stale in ((version, False), ("0.0.1", True)):
-        pg = b.new_page(viewport={"width": 420, "height": 520})
+        pg = b.new_page(viewport={"width": 460, "height": 860}, device_scale_factor=1)
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.add_init_script(f"window.__rubyVersion = {ruby_version!r};" + FAKE)
         pg.goto("file://" + html)
-        pg.wait_for_timeout(200)
+        pg.wait_for_timeout(500)
         toast = pg.inner_text("#toast") if pg.is_visible("#toast") else ""
         if stale:
             check("stale install warns to restart SketchUp", "Restart SketchUp" in toast, toast)
-        else:
-            check("handshake with matching versions is quiet", toast == "", toast)
-            check("button enabled with 3 selected", not pg.is_disabled("#bNumber"))
-            pg.click("#bNumber")
-            pg.wait_for_timeout(100)
-            check("button calls Ruby and shows the result", "number" in pg.evaluate("__calls") and "Numbered 3" in pg.inner_text("#toast"))
-            pg.screenshot(path=shot)
+            check(f"no page errors (Ruby v{ruby_version})", not errs, "; ".join(errs))
+            pg.close()
+            continue
+        check("handshake with matching versions is quiet", toast == "", toast)
+        calls = pg.evaluate("__calls")
+        check("asks Ruby for the texture and a preview", "texture:Gravel" in calls and "preview:random" in calls, str(calls))
+        check("preview draws a textured face", pg.evaluate(CANVAS_VARIETY) > 40)
+        check("estimate shown", "patches" in pg.inner_text("#estimate"), pg.inner_text("#estimate"))
+        check("patch size shown in model units", pg.input_value("#patchSize") == "9' 10 1/8\"", pg.input_value("#patchSize"))
+        check("seamless texture: no warning", pg.inner_text("#seamWarn") == "")
+        check("Randomize enabled with a face selected", not pg.is_disabled("#bApply"))
+        pg.screenshot(path=os.path.join(shots, "panel_random.png"))
+
+        pg.click("#vBefore"); pg.wait_for_timeout(100)
+        pg.locator(".preview").screenshot(path=os.path.join(shots, "preview_plain.png"))
+        pg.click("#vAfter"); pg.uncheck("#showEdges"); pg.wait_for_timeout(100)
+        pg.locator(".preview").screenshot(path=os.path.join(shots, "preview_random.png"))
+        pg.check("#showEdges")
+
+        pg.click("input[value=mirror]"); pg.wait_for_timeout(400)
+        check("mirror mode dims offset/rotation/scale", "dim" in pg.get_attribute("#randomOnly", "class"))
+        check("mirror mode previews mirror layout", "preview:mirror" in pg.evaluate("__calls"))
+        pg.uncheck("#showEdges"); pg.wait_for_timeout(100)
+        pg.locator(".preview").screenshot(path=os.path.join(shots, "preview_mirror.png"))
+        pg.check("#showEdges")
+        pg.click("input[value=random]")
+
+        pg.fill("#patchSize", "4m"); pg.press("#patchSize", "Enter"); pg.wait_for_timeout(300)
+        check("typed patch size goes to Ruby and back as tiles", "length:4m" in pg.evaluate("__calls") and "4.0 ×" in pg.inner_text("#patchTiles"), pg.inner_text("#patchTiles"))
+
+        pg.select_option("#material", "Bad"); pg.wait_for_timeout(400)
+        check("non-seamless texture warns", "may not be seamless" in pg.inner_text("#seamWarn"), pg.inner_text("#seamWarn"))
+        pg.select_option("#material", "Gravel"); pg.wait_for_timeout(200)
+
+        pg.fill("#seed", "42"); pg.press("#seed", "Tab")
+        pg.click("#bApply"); pg.wait_for_timeout(300)
+        applied = [c for c in pg.evaluate("__calls") if c.startswith("apply:")]
+        sent = json.loads(applied[-1][6:]) if applied else {}
+        check("Randomize sends material and settings", sent.get("material") == "Gravel" and sent.get("settings", {}).get("seed") == 42 and abs(sent["settings"]["patch_tiles"] - 4.0) < 1e-6, str(sent))
+        check("result toast", "61 patches" in pg.inner_text("#toast"), pg.inner_text("#toast"))
+        check("selecting the new group switches to edit mode", pg.is_visible("#bReroll") and pg.is_visible("#bUpdate") and not pg.is_visible("#bApply"))
+        check("edit mode banner", "Editing 1 patch group (seed 42" in pg.inner_text("#sel"), pg.inner_text("#sel"))
+        pg.click("#bReroll"); pg.wait_for_timeout(200)
+        check("Re-randomize round trip", "rerandomize" in pg.evaluate("__calls") and "seed 777" in pg.inner_text("#toast"), pg.inner_text("#toast"))
+
+        pg.click("#bReset"); pg.wait_for_timeout(100)
+        check("Reset to defaults", pg.input_value("#seed") == "1" and pg.input_value("#scale") == "8")
+
+        pg.click("#tBake")
+        check("Bake tab says it's coming", "next phase" in pg.inner_text("#pBake"))
+        pg.click("#tPatch")
         check(f"no page errors (Ruby v{ruby_version})", not errs, "; ".join(errs))
         pg.close()
     b.close()
-print("screenshot:", shot)
+print("screenshots in:", shots)
 sys.exit(1 if fails else 0)
