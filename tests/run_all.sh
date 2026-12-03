@@ -8,7 +8,8 @@ fail=0
 python3 tools/build.py --check || fail=1
 ruby tests/logic_test.rb || fail=1
 ruby tests/main_test.rb || fail=1
-if python3 -c "import playwright" 2>/dev/null; then python3 tests/ui_test.py || fail=1
+node --test tests/bake_test.js || fail=1
+if python3 -c "import playwright" 2>/dev/null; then python3 tests/ui_test.py || fail=1; python3 tests/bake_page_test.py || fail=1
 else echo "(playwright not installed: skipping the panel test)"; fi
 [ $fail = 0 ] && echo "ALL PASSED" || echo "SOMETHING FAILED"
 exit $fail

@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Anti-Tile - Bake test</title>
+<style>
+  :root { --bg: #1d2025; --panel: #262a31; --line: #3a3f47; --text: #e6e8eb; --muted: #9aa1ab; --accent: #3b8fe0; --warn: #f5a524; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; display: flex; min-height: 100vh; }
+  aside { width: 330px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 14px 16px 30px; overflow-y: auto; height: 100vh; position: sticky; top: 0; }
+  main { flex: 1; padding: 16px 20px 40px; min-width: 0; }
+  h1 { font-size: 17px; margin: 0 0 2px; } h1 small { color: var(--muted); font-weight: normal; font-size: 12px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+  h3 { font-size: 14px; margin: 18px 0 8px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row > label:first-child { width: 96px; flex: none; color: var(--muted); }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .val { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+  .note.warn { color: var(--warn); }
+  input[type=number], input[type=text], select { background: #1b1e23; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
+  input[type=number] { width: 80px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: #31363e; color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .drop { border: 1px dashed var(--line); border-radius: 6px; padding: 10px; text-align: center; color: var(--muted); }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .drop img { max-width: 64px; max-height: 64px; display: block; margin: 0 auto 6px; image-rendering: auto; }
+  .views { display: flex; gap: 16px; flex-wrap: wrap; }
+  figure { margin: 0; }
+  figcaption { color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 10px; }
+  figcaption b { color: var(--text); font-weight: 600; }
+  canvas.view { display: block; background: #111; border-radius: 4px; }
+  #status { position: fixed; right: 16px; bottom: 16px; background: #000c; padding: 8px 12px; border-radius: 6px; display: none; }
+  progress { width: 100%; height: 8px; }
+  .help { max-width: 980px; color: var(--muted); }
+  .help b { color: var(--text); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Anti-Tile bake test <small>Phase 2 preview</small></h1>
+  <div class="note">Nothing is sent anywhere: everything runs in this page.</div>
+
+  <h2>Source texture</h2>
+  <div class="drop" id="drop"><img id="thumb" alt=""><span id="srcName">Built-in sample gravel</span><br>
+    <button id="bLoad">Load image...</button> or drop one here
+    <input type="file" id="file" accept="image/*" hidden></div>
+  <div class="row"><label for="tileFt">Texture size</label><input type="number" id="tileFt" min="0.25" step="0.25" value="5"> ft
+    <span class="note">(as in SketchUp)</span></div>
+  <div class="note" id="srcInfo"></div>
+
+  <h2>Bake</h2>
+  <div class="row"><label for="tiles">Covers</label><select id="tiles">
+    <option>4</option><option>6</option><option>8</option><option>12</option><option selected>16</option><option>24</option><option>32</option><option>40</option><option>48</option><option>64</option></select>
+    <span>× <span id="tilesB">8</span> tiles</span></div>
+  <div class="note" id="coverInfo"></div>
+  <div class="row"><label for="outSize">Output</label><select id="outSize">
+    <option value="1024">1K (1024 px)</option><option value="2048">2K (2048 px)</option><option value="4096">4K (4096 px)</option><option value="8192" selected>8K (8192 px)</option></select></div>
+  <div class="note" id="sizeInfo"></div>
+  <div class="row"><label for="cell">Piece size</label><input type="range" id="cell" min="0.25" max="1" step="0.05" value="0.5"><span class="val" id="cellV"></span></div>
+  <div class="note">How big each blended piece is, in source tiles. Smaller = more mixing, bigger = more of the original detail intact.</div>
+  <div class="row"><label for="softness">Blend</label><input type="range" id="softness" min="0" max="1" step="0.05" value="0.5"><span class="val" id="softnessV"></span></div>
+  <div class="row"><label for="rotate">Rotate pieces</label><input type="checkbox" id="rotate" checked><span class="note">off for directional textures (broom finish)</span></div>
+  <div class="row"><label for="seed">Seed</label><input type="number" id="seed" min="0" step="1" value="1"><button id="bDice">New seed</button></div>
+
+  <h2>Large-scale variation</h2>
+  <div class="note">Soft lighter/darker and warmer/cooler areas, much bigger than the texture. This is what reads from far away.</div>
+  <div class="row"><label for="brightness">Brightness</label><input type="range" id="brightness" min="0" max="30" step="1" value="8"><span class="val" id="brightnessV"></span></div>
+  <div class="row"><label for="tint">Warm / cool</label><input type="range" id="tint" min="0" max="15" step="1" value="3"><span class="val" id="tintV"></span></div>
+  <div class="row"><label for="varSize">Size</label><input type="range" id="varSize" min="5" max="100" step="1" value="25"><span class="val" id="varSizeV"></span></div>
+  <div class="note" id="varNote"></div>
+
+  <h2>Grunge</h2>
+  <div class="note">Dirt / wear blotches on top, like Twinmotion's grunge.</div>
+  <div class="row"><label for="grunge">Amount</label><input type="range" id="grunge" min="0" max="100" step="1" value="0"><span class="val" id="grungeV"></span></div>
+  <div class="row"><label for="grungeStrength">Strength</label><input type="range" id="grungeStrength" min="0" max="100" step="1" value="60"><span class="val" id="grungeStrengthV"></span></div>
+  <div class="row"><label for="grungeSize">Size</label><input type="range" id="grungeSize" min="1" max="50" step="1" value="8"><span class="val" id="grungeSizeV"></span></div>
+  <div class="row"><label for="grungeColor">Colour</label><input type="color" id="grungeColor" value="#5c4d3d"><span class="note">grey = neutral darkening</span></div>
+
+  <h2>Preview</h2>
+  <div class="row"><label for="areaFt">Area shown</label><input type="number" id="areaFt" min="10" step="10" value="200"> ft square</div>
+  <div class="row" style="margin-top:14px"><button id="bReset">Reset to defaults</button></div>
+
+  <h2>Full-size bake</h2>
+  <button class="primary" id="bBake">Bake full size</button>
+  <button id="bSave" disabled>Save JPG...</button>
+  <div style="margin-top:8px"><progress id="prog" value="0" max="1" hidden></progress></div>
+  <div class="note" id="bakeInfo">Previews use a smaller bake. Bake full size to check the close-up and save the image.</div>
+</aside>
+
+<main>
+  <h3>Zoomed out <span class="note" id="areaLabel"></span></h3>
+  <div class="views">
+    <figure><figcaption><b>Plain repeat</b><span id="capPlain"></span></figcaption><canvas class="view" id="cvPlain"></canvas></figure>
+    <figure><figcaption><b>Anti-Tile bake</b><span id="capBake"></span></figcaption><canvas class="view" id="cvBake"></canvas></figure>
+  </div>
+
+  <h3>Close-up, 1:1 pixels <span class="note" id="closeLabel"></span></h3>
+  <div class="views">
+    <figure><figcaption><b>Source</b></figcaption><canvas class="view" id="cvSrcClose"></canvas></figure>
+    <figure><figcaption><b>Bake</b><span id="capClose"></span></figcaption><canvas class="view" id="cvClose"></canvas></figure>
+  </div>
+
+  <h3>Seam check <span class="note">the bake repeated 2 × 2; no line should show where the copies meet (ticks)</span></h3>
+  <canvas class="view" id="cvSeam"></canvas>
+
+  <h3>What to look for</h3>
+  <div class="help">
+    <p><b>Covers:</b> for zoomed-out exports the bake can cover far more ground than its sharpness suggests: an 8K bake over 200'
+      still has 4× the detail a 200'-wide export can show. Big coverage means the grunge and variation never visibly repeat.
+      Close-ups get softer; those are Twinmotion's job anyway.</p>
+    <p><b>Zoomed out:</b> the plain repeat shows a grid; the bake shouldn't. Turn up <b>Brightness</b> and <b>Size</b> until the ground
+      looks naturally uneven from far away, without obvious spots.</p>
+    <p><b>Close-up:</b> stones should stay sharp and keep their colours. If it looks blurry or smeared, make <b>Piece size</b> bigger
+      or <b>Blend</b> lower.</p>
+    <p><b>Grunge:</b> try Amount 30-50%. It is baked into the new material only, so Twinmotion still gets the clean originals.</p>
+    <p>Send me screenshots of settings you like (or don't) with your own textures (Load image...).</p>
+  </div>
+</main>
+<div id="status"></div>
+
+<script>
+// Anti-Tile - Bake Non-Repeating Material: the image algorithm.
+//
+// Plain JavaScript with no DOM, so it runs in SketchUp's panel, in
+// bake_test.html and in Node (tests/bake_test.js).
+//
+// Method: histogram-preserving blending on a triangle grid (Heitz & Neyret,
+// "High-Performance By-Example Noise using a Histogram-Preserving Blending
+// Operator", 2018):
+//   1. prepare(): decorrelate the colours (PCA), then remap each channel so its
+//      values follow a Gaussian distribution, and build the inverse lookup table.
+//   2. Every output pixel lies in one triangle of a grid. Each triangle corner
+//      has its own random offset (and optional rotation) into the source tile.
+//      The three samples are blended with weights that keep the variance, so
+//      the result isn't washed out, then mapped back through the lookup table.
+//      The output therefore keeps the source's colours and contrast.
+//   3. Seamless: the grid fits the bake exactly, and corner (i, j) takes its
+//      random numbers from its index wrapped by the grid size (a torus), so
+//      the baked image itself tiles without a seam.
+//   4. Optional large-scale brightness/tint variation and grunge: periodic
+//      noise with whole-number frequencies, so it tiles too.
+//
+// Random numbers use the same hash as logic/rng.rb (keep them identical).
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.AntiTileBake = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- hashing
+  // Port of Rng (logic/rng.rb): lowbias32 mix, Math.imul for 32-bit products.
+  function mix(x) {
+    x >>>= 0;
+    x ^= x >>> 16; x = Math.imul(x, 0x7feb352d) >>> 0;
+    x ^= x >>> 15; x = Math.imul(x, 0x846ca68b) >>> 0;
+    x ^= x >>> 16;
+    return x >>> 0;
+  }
+  function hash(seed, i = 0, j = 0, k = 0) {
+    let h = mix((seed + 0x6A09E667) >>> 0);
+    h = mix(h ^ (Math.imul(i, 0x9E3779B1) >>> 0));
+    h = mix(h ^ (Math.imul(j, 0x85EBCA77) >>> 0));
+    return mix(h ^ (Math.imul(k, 0xC2B2AE3D) >>> 0));
+  }
+  const float = (seed, i, j, k) => hash(seed, i, j, k) / 4294967296;
+
+  // ---------------------------------------------------------------- maths
+  // Standard normal CDF (Abramowitz-Stegun 7.1.26 erf, |error| < 1.5e-7).
+  function phi(x) {
+    const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + 0.3275911 * z);
+    const e = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+    return x >= 0 ? 0.5 * (1 + e) : 0.5 * (1 - e);
+  }
+  // Inverse normal CDF (Acklam), for 0 < p < 1.
+  function phiInv(p) {
+    const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.3577518672690, -30.66479806614716, 2.506628277459239];
+    const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+    const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+    const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+    const lo = 0.02425;
+    let q, r;
+    if (p < lo) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    if (p > 1 - lo) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    q = p - 0.5; r = q * q;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  // Eigenvectors of a symmetric 3x3 matrix (Jacobi). Returns columns as rows: e[k] = k-th axis.
+  function eigen3(m) {
+    const a = m.map((r) => r.slice()), v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    for (let sweep = 0; sweep < 50; sweep++) {
+      let off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
+      if (off < 1e-14) break;
+      for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+        if (Math.abs(a[p][q]) < 1e-18) continue;
+        const th = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < 3; k++) { const akp = a[k][p], akq = a[k][q]; a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq; }
+        for (let k = 0; k < 3; k++) { const apk = a[p][k], aqk = a[q][k]; a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk; }
+        for (let k = 0; k < 3; k++) { const vkp = v[k][p], vkq = v[k][q]; v[k][p] = c * vkp - s * vkq; v[k][q] = s * vkp + c * vkq; }
+      }
+    }
+    return [0, 1, 2].map((k) => [v[0][k], v[1][k], v[2][k]]);
+  }
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mod = (a, n) => ((a % n) + n) % n;
+
+  // ---------------------------------------------------------------- prepare
+  const LUT = 1024;
+  const SIGMA = 1 / 6; // Gaussian values: mean 0.5, sd 1/6, so 0..1 holds +-3 sd
+
+  // img: { width, height, data } (RGBA bytes, like ImageData).
+  function prepare(img) {
+    const w = img.width, h = img.height, n = w * h, src = img.data;
+    const mean = [0, 0, 0];
+    for (let p = 0; p < n; p++) for (let c = 0; c < 3; c++) mean[c] += src[p * 4 + c] / 255;
+    for (let c = 0; c < 3; c++) mean[c] /= n;
+    const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let p = 0; p < n; p++) {
+      const d = [src[p * 4] / 255 - mean[0], src[p * 4 + 1] / 255 - mean[1], src[p * 4 + 2] / 255 - mean[2]];
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) cov[r][c] += d[r] * d[c];
+    }
+    const axes = eigen3(cov.map((r) => r.map((v) => v / n)));
+    // Project, then Gaussianize each decorrelated channel by rank.
+    const gauss = new Float32Array(n * 3), inv = [], proj = new Float32Array(n);
+    const order = new Uint32Array(n);
+    for (let k = 0; k < 3; k++) {
+      const e = axes[k];
+      for (let p = 0; p < n; p++) proj[p] = (src[p * 4] / 255 - mean[0]) * e[0] + (src[p * 4 + 1] / 255 - mean[1]) * e[1] + (src[p * 4 + 2] / 255 - mean[2]) * e[2];
+      for (let p = 0; p < n; p++) order[p] = p;
+      order.sort((x, y) => proj[x] - proj[y]);
+      for (let r = 0; r < n; r++) gauss[order[r] * 3 + k] = 0.5 + SIGMA * phiInv((r + 0.5) / n);
+      // Inverse table: Gaussian value g -> original projected value.
+      const t = new Float32Array(LUT);
+      for (let i = 0; i < LUT; i++) {
+        const u = phi(((i + 0.5) / LUT - 0.5) / SIGMA);
+        t[i] = proj[order[Math.min(n - 1, Math.floor(u * n))]];
+      }
+      inv.push(t);
+    }
+    return { width: w, height: h, gauss, inv, mean, axes };
+  }
+
+  // ---------------------------------------------------------------- noise
+  // Value noise that repeats every `per` lattice cells (per is a whole number).
+  function vnoise(seed, x, y, per) {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = smooth(x - xi), fy = smooth(y - yi);
+    const x0 = mod(xi, per), x1 = mod(xi + 1, per), y0 = mod(yi, per), y1 = mod(yi + 1, per);
+    const a = float(seed, x0, y0, 9), b = float(seed, x1, y0, 9), c = float(seed, x0, y1, 9), d = float(seed, x1, y1, 9);
+    return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+  }
+  // Fractal noise in -1..1 over u, v in 0..1 (one bake period), base frequency f.
+  function fbm(seed, u, v, f, octaves, gain = 0.5) {
+    let sum = 0, amp = 1, norm = 0;
+    for (let o = 0; o < octaves; o++) {
+      const fr = f << o;
+      sum += amp * (vnoise(seed + o * 101, u * fr, v * fr, fr) * 2 - 1);
+      norm += amp; amp *= gain;
+    }
+    return sum / norm * 1.6; // value noise rarely reaches the ends; stretch a bit
+  }
+
+  // Smooth random field in about -1..1 that repeats over the bake: a sum of
+  // waves with whole-number wave vectors (so it tiles) around `f` cycles per
+  // bake, in every direction, with random phases. No lattice, so no stripes
+  // or grid even at very low frequencies.
+  function waves(seed, f) {
+    const cand = [], lo = Math.max(1, f * 0.6), hi = Math.max(lo + 1.01, f * 1.7), R = Math.ceil(hi);
+    for (let kx = 0; kx <= R; kx++) for (let ky = -R; ky <= R; ky++) {
+      if (kx === 0 && ky <= 0) continue; // (k) and (-k) are the same wave
+      const k = Math.hypot(kx, ky);
+      if (k >= lo && k <= hi) cand.push([kx, ky, k]);
+    }
+    const pick = cand.map((c, i) => [float(seed, i, 0, 5), c]).sort((x, y) => x[0] - y[0]).slice(0, 48).map((x) => x[1]);
+    let norm = 0;
+    const list = pick.map(([kx, ky, k], i) => { const a = 1 / k; norm += a * a / 2; return [kx, ky, a, float(seed, kx, ky, 6) * Math.PI * 2]; });
+    norm = 1 / (2 * Math.sqrt(norm)); // ~ +-1 at 2 standard deviations
+    return { list, norm };
+  }
+  function waveAt(w, u, v) {
+    let s = 0;
+    for (const [kx, ky, a, ph] of w.list) s += a * Math.cos(2 * Math.PI * (kx * u + ky * v) + ph);
+    return s * w.norm;
+  }
+
+  // Low-resolution fields for variation and grunge (they're smooth), sampled
+  // bilinearly with wrap-around while baking.
+  function fields(o, res) {
+    const bakeFt = o.tiles * o.tileFt;
+    // Variation must be clearly smaller than the bake, or the bake's own
+    // repeat shows as big light/dark spots in a grid.
+    const fv = Math.max(1.5, bakeFt / Math.max(0.1, o.varSizeFt));
+    const wb = waves(o.seed + 1000, fv), wt = waves(o.seed + 2000, fv * 0.8);
+    const fg = Math.max(1, Math.round(bakeFt / Math.max(0.1, o.grungeSizeFt)));
+    const bri = new Float32Array(res * res), tint = new Float32Array(res * res), dirt = new Float32Array(res * res);
+    const cover = o.grunge; // 0..1
+    const t0 = 0.55 - cover * 1.1;
+    for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+      const u = (x + 0.5) / res, v = (y + 0.5) / res, p = y * res + x;
+      if (o.brightness > 0) bri[p] = waveAt(wb, u, v);
+      if (o.tint > 0) tint[p] = waveAt(wt, u, v);
+      if (cover > 0) {
+        const n = fbm(o.seed + 3000, u, v, fg, 5, 0.55);
+        dirt[p] = smoothstep(t0, t0 + 0.45, n);
+      }
+    }
+    // Zero average, so the bake keeps the source's overall tone.
+    for (const a of [bri, tint]) { let m = 0; for (let p = 0; p < a.length; p++) m += a[p]; m /= a.length; for (let p = 0; p < a.length; p++) a[p] -= m; }
+    return { res, bri, tint, dirt };
+  }
+  function sampleField(f, a, u, v) {
+    const r = f.res, x = u * r - 0.5, y = v * r - 0.5, xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+    const x0 = mod(xi, r), x1 = mod(xi + 1, r), y0 = mod(yi, r) * r, y1 = mod(yi + 1, r) * r;
+    return (a[y0 + x0] * (1 - fx) + a[y0 + x1] * fx) * (1 - fy) + (a[y1 + x0] * (1 - fx) + a[y1 + x1] * fx) * fy;
+  }
+
+  // ---------------------------------------------------------------- bake
+  const DEFAULTS = {
+    tiles: 8,          // the bake covers tiles x tiles copies of the source
+    tileFt: 5,         // real size of one source tile (feet) - for variation/grunge sizes
+    cell: 0.5,         // triangle size, in source tiles
+    softness: 0.5,     // 0 = crisp transitions, 1 = soft (more blending)
+    rotate: true,      // each triangle corner also gets a random rotation
+    seed: 1,
+    brightness: 0.08,  // large-scale brightness variation (+-)
+    tint: 0.03,        // large-scale warm/cool variation (+-)
+    varSizeFt: 25,     // size of those variations (feet)
+    grunge: 0,         // grunge coverage 0..1
+    grungeSizeFt: 8,
+    grungeColor: [0.36, 0.30, 0.24], // multiply colour; 0.5 grey = no change
+    grungeStrength: 0.6,
+  };
+
+  function grid(o) {
+    const nx = Math.max(2, Math.round(o.tiles / o.cell));
+    const ny = Math.max(2, 2 * Math.round(nx / Math.sqrt(3))); // even, near-equilateral
+    return { nx, ny };
+  }
+
+  // Everything that doesn't depend on the pixel: grid, fields, settings.
+  function plan(model, opts, size) {
+    const o = Object.assign({}, DEFAULTS, opts || {});
+    const g = grid(o);
+    const gamma = 1 + (1 - o.softness) * 7; // weight exponent: 1 (soft) .. 8 (crisp)
+    const needFields = o.brightness > 0 || o.tint > 0 || o.grunge > 0;
+    return { model, o, size, nx: g.nx, ny: g.ny, gamma, f: needFields ? fields(o, Math.min(512, Math.max(64, size >> 1))) : null };
+  }
+
+  // Bake the rectangle x0..x0+w, y0..y0+h of a size x size image into out
+  // (RGBA bytes, w*h*4). Call it in strips to keep the page responsive.
+  function bakeRect(pl, x0, y0, w, h, out) {
+    const { model: m, o, size, nx, ny, gamma, f } = pl;
+    const sw = m.width, sh = m.height, G = m.gauss, inv0 = m.inv[0], inv1 = m.inv[1], inv2 = m.inv[2];
+    const ax = m.axes, mean = m.mean, N = o.tiles;
+    const vert = new Float64Array(9); // per corner: offset u, offset v, cos, sin ... cached per triangle
+    const gs = new Float64Array(9);
+    const cos = new Float64Array(3), sin = new Float64Array(3), ou = new Float64Array(3), ov = new Float64Array(3), pu = new Float64Array(3), pv = new Float64Array(3), wt = new Float64Array(3);
+    const half = ny / 2;
+    let lastKey = NaN;
+    const corner = (k, i, j) => {
+      const q = Math.floor(j / ny), jj = j - q * ny, ii = mod(i + q * half, nx);
+      ou[k] = float(o.seed, ii, jj, 0); ov[k] = float(o.seed, ii, jj, 1);
+      const a = o.rotate ? float(o.seed, ii, jj, 2) * Math.PI * 2 : 0;
+      cos[k] = Math.cos(a); sin[k] = Math.sin(a);
+      pu[k] = (i + 0.5 * j) / nx * N; pv[k] = j / ny * N; // corner position, in tiles
+    };
+    for (let yy = 0; yy < h; yy++) {
+      const v = (y0 + yy + 0.5) / size, sy = v * ny, j = Math.floor(sy), fy = sy - j;
+      for (let xx = 0; xx < w; xx++) {
+        const u = (x0 + xx + 0.5) / size, sx = u * nx - 0.5 * sy, i = Math.floor(sx), fx = sx - i;
+        const upper = fx + fy >= 1;
+        const key = (i * 4099 + j) * 2 + (upper ? 1 : 0);
+        if (key !== lastKey) {
+          if (!upper) { corner(0, i, j); corner(1, i + 1, j); corner(2, i, j + 1); }
+          else { corner(0, i + 1, j + 1); corner(1, i + 1, j); corner(2, i, j + 1); }
+          lastKey = key;
+        }
+        if (!upper) { wt[0] = 1 - fx - fy; wt[1] = fx; wt[2] = fy; }
+        else { wt[0] = fx + fy - 1; wt[1] = 1 - fy; wt[2] = 1 - fx; }
+        let ws = 0, w2 = 0;
+        for (let k = 0; k < 3; k++) { const t = Math.pow(Math.max(0, wt[k]), gamma); wt[k] = t; ws += t; }
+        for (let k = 0; k < 3; k++) { wt[k] /= ws; w2 += wt[k] * wt[k]; }
+        const pu0 = u * N, pv0 = v * N, norm = 1 / Math.sqrt(w2);
+        let g0 = 0, g1 = 0, g2 = 0;
+        for (let k = 0; k < 3; k++) {
+          if (wt[k] < 1e-4) continue;
+          const du = pu0 - pu[k], dv = pv0 - pv[k];
+          let su = (cos[k] * du - sin[k] * dv) + ou[k], sv = (sin[k] * du + cos[k] * dv) + ov[k];
+          su = (su - Math.floor(su)) * sw - 0.5; sv = (sv - Math.floor(sv)) * sh - 0.5;
+          const xi = Math.floor(su), yi = Math.floor(sv), ex = su - xi, ey = sv - yi;
+          const xa = xi < 0 ? sw - 1 : xi, xb = xi + 1 >= sw ? 0 : xi + 1, ya = (yi < 0 ? sh - 1 : yi) * sw, yb = (yi + 1 >= sh ? 0 : yi + 1) * sw;
+          const p00 = (ya + xa) * 3, p10 = (ya + xb) * 3, p01 = (yb + xa) * 3, p11 = (yb + xb) * 3;
+          const c00 = (1 - ex) * (1 - ey), c10 = ex * (1 - ey), c01 = (1 - ex) * ey, c11 = ex * ey;
+          const wk = wt[k];
+          g0 += wk * (G[p00] * c00 + G[p10] * c10 + G[p01] * c01 + G[p11] * c11 - 0.5);
+          g1 += wk * (G[p00 + 1] * c00 + G[p10 + 1] * c10 + G[p01 + 1] * c01 + G[p11 + 1] * c11 - 0.5);
+          g2 += wk * (G[p00 + 2] * c00 + G[p10 + 2] * c10 + G[p01 + 2] * c01 + G[p11 + 2] * c11 - 0.5);
+        }
+        // Variance-preserving blend, then back through the inverse tables.
+        const l0 = lut(inv0, g0 * norm + 0.5), l1 = lut(inv1, g1 * norm + 0.5), l2 = lut(inv2, g2 * norm + 0.5);
+        let r = mean[0] + ax[0][0] * l0 + ax[1][0] * l1 + ax[2][0] * l2;
+        let gg = mean[1] + ax[0][1] * l0 + ax[1][1] * l1 + ax[2][1] * l2;
+        let b = mean[2] + ax[0][2] * l0 + ax[1][2] * l1 + ax[2][2] * l2;
+        if (f) {
+          if (o.brightness > 0) { const s = 1 + o.brightness * sampleField(f, f.bri, u, v); r *= s; gg *= s; b *= s; }
+          if (o.tint > 0) { const t = o.tint * sampleField(f, f.tint, u, v); r *= 1 + t; gg *= 1 + t * 0.3; b *= 1 - t; }
+          if (o.grunge > 0) {
+            const d = sampleField(f, f.dirt, u, v) * o.grungeStrength, gc = o.grungeColor;
+            r += (r * gc[0] * 2 - r) * d; gg += (gg * gc[1] * 2 - gg) * d; b += (b * gc[2] * 2 - b) * d;
+          }
+        }
+        const q = (yy * w + xx) * 4;
+        out[q] = r * 255 + 0.5; out[q + 1] = gg * 255 + 0.5; out[q + 2] = b * 255 + 0.5; out[q + 3] = 255;
+      }
+    }
+    return out;
+  }
+  function lut(t, g) {
+    const x = Math.min(LUT - 1, Math.max(0, g * LUT - 0.5)), i = Math.floor(x), fr = x - i;
+    return i + 1 < LUT ? t[i] + (t[i + 1] - t[i]) * fr : t[i];
+  }
+
+  // Whole image (Node tests, small previews).
+  function bake(model, opts, size) {
+    const pl = plan(model, opts, size);
+    return { width: size, height: size, data: bakeRect(pl, 0, 0, size, size, new Uint8ClampedArray(size * size * 4)) };
+  }
+
+  return { mix, hash, float, phi, phiInv, eigen3, prepare, plan, bakeRect, bake, fbm, waves, waveAt, grid, DEFAULTS, LUT };
+});
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const B = window.AntiTileBake;
+  const VIEW = 440, CLOSE = 300;
+  const previewSize = (o) => o.tiles > 12 ? 1024 : 512;
+  const DEF = { tileFt: 5, tiles: "16", outSize: "8192", cell: 0.5, softness: 0.5, rotate: true, seed: 1, brightness: 8, tint: 3, varSize: 25,
+                grunge: 0, grungeStrength: 60, grungeSize: 8, grungeColor: "#5c4d3d", areaFt: 200 };
+  const S = { src: null, model: null, preview: null, full: null, fullKey: null, busy: false };
+
+  // ------------------------------------------------------------ helpers
+  function canvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+  function status(msg) { $("status").style.display = msg ? "block" : "none"; $("status").textContent = msg || ""; }
+  const pause = () => new Promise((r) => setTimeout(r, 0));
+  function ft(x) { // feet with inches and 1/16" fractions, like SketchUp
+    let inch = Math.round(x * 12 * 16) / 16, f = Math.floor(inch / 12 + 1e-9); inch -= f * 12;
+    const whole = Math.floor(inch + 1e-9), frac = Math.round((inch - whole) * 16);
+    let s = f ? f + "'" : ""; if (whole || frac) { let fr = ""; if (frac) { let n = frac, d = 16; while (n % 2 === 0) { n /= 2; d /= 2; } fr = (whole ? " " : "") + n + "/" + d; } s += (s ? " " : "") + (whole || "") + fr + '"'; }
+    return s || "0\"";
+  }
+  function hexRGB(h) { return [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255); }
+
+  // Good downscale: halve repeatedly, then one final smooth step (like mip maps).
+  function downscale(img, w, h) {
+    let cur = img, cw = img.width, ch = img.height;
+    while (cw / 2 >= w && ch / 2 >= h) {
+      const n = canvas(Math.max(1, Math.round(cw / 2)), Math.max(1, Math.round(ch / 2))), g = n.getContext("2d");
+      g.imageSmoothingQuality = "high"; g.drawImage(cur, 0, 0, n.width, n.height); cur = n; cw = n.width; ch = n.height;
+    }
+    const out = canvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h))), g = out.getContext("2d");
+    g.imageSmoothingQuality = "high"; g.drawImage(cur, 0, 0, out.width, out.height);
+    return out;
+  }
+  // Fill a canvas with img repeated every `tilePx` (may be fractional) pixels.
+  function tileFill(cv, img, tilePx) {
+    const g = cv.getContext("2d"), n = Math.max(1, Math.ceil(tilePx));
+    const t = downscale(img, n, n), pat = g.createPattern(t, "repeat");
+    pat.setTransform(new DOMMatrix().scale(tilePx / n));
+    g.fillStyle = pat; g.fillRect(0, 0, cv.width, cv.height);
+  }
+  function imageData(img) { const c = canvas(img.width, img.height), g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, img.width, img.height); }
+
+  // Built-in sample: seamless gravel with a few memorable blotches.
+  function sample() {
+    const n = 512, c = canvas(n, n), g = c.getContext("2d");
+    let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    g.fillStyle = "#8b7f6d"; g.fillRect(0, 0, n, n);
+    const wrap = (f) => { for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) f(dx, dy); };
+    for (let i = 0; i < 5; i++) { const x = r() * n, y = r() * n, rad = 40 + r() * 70, d = r() < 0.5; wrap((dx, dy) => { const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad); gr.addColorStop(0, d ? "rgba(50,38,25,.35)" : "rgba(235,225,205,.25)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2); }); }
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * n, y = r() * n, rad = 1.5 + r() * r() * 9, v = 80 + r() * 130, a = r() * 3;
+      wrap((dx, dy) => { g.fillStyle = `rgba(0,0,0,.25)`; g.beginPath(); g.ellipse(x + dx + 1, y + dy + 1.2, rad, rad * .72, a, 0, 7); g.fill();
+                         g.fillStyle = `rgb(${v},${v * .93 | 0},${v * .82 | 0})`; g.beginPath(); g.ellipse(x + dx, y + dy, rad, rad * .72, a, 0, 7); g.fill(); });
+    }
+    return c;
+  }
+
+  // ------------------------------------------------------------ settings
+  const ids = Object.keys(DEF);
+  function read() {
+    const v = (id) => $(id).type === "checkbox" ? $(id).checked : $(id).value;
+    const o = {};
+    ids.forEach((id) => o[id] = v(id));
+    return {
+      tileFt: Math.max(0.25, +o.tileFt || 5), tiles: +o.tiles, outSize: +o.outSize, cell: +o.cell, softness: +o.softness, rotate: o.rotate,
+      seed: Math.abs(parseInt(o.seed, 10) || 0), brightness: o.brightness / 100, tint: o.tint / 100, varSizeFt: +o.varSize,
+      grunge: o.grunge / 100, grungeStrength: o.grungeStrength / 100, grungeSizeFt: +o.grungeSize, grungeColor: hexRGB(o.grungeColor),
+      areaFt: Math.max(10, +o.areaFt || 200),
+    };
+  }
+  function write(d) { ids.forEach((id) => { if ($(id).type === "checkbox") $(id).checked = d[id]; else $(id).value = d[id]; }); }
+  function save() { try { localStorage.setItem("antiTileBakeTest", JSON.stringify(Object.fromEntries(ids.map((id) => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value])))); } catch (e) { /* file:// may refuse */ } }
+  function load() { try { const d = JSON.parse(localStorage.getItem("antiTileBakeTest")); if (d) write(Object.assign({}, DEF, d)); } catch (e) { /* ignore */ } }
+
+  function labels(o) {
+    $("cellV").textContent = o.cell.toFixed(2); $("softnessV").textContent = Math.round(o.softness * 100) + "%";
+    $("brightnessV").textContent = "±" + Math.round(o.brightness * 100) + "%"; $("tintV").textContent = "±" + Math.round(o.tint * 100) + "%";
+    $("varSizeV").textContent = o.varSizeFt + "'"; $("grungeV").textContent = Math.round(o.grunge * 100) + "%";
+    $("grungeStrengthV").textContent = Math.round(o.grungeStrength * 100) + "%"; $("grungeSizeV").textContent = o.grungeSizeFt + "'";
+    $("tilesB").textContent = o.tiles;
+    const bakeFt = o.tiles * o.tileFt;
+    const cap = bakeFt / 1.5;
+    $("varNote").textContent = o.varSizeFt > cap ? `Used as ${ft(cap)}: variation has to be smaller than the bake (${ft(bakeFt)}), or the bake's repeat shows. Make the bake cover more tiles for bigger variation.` : "";
+    $("varNote").className = "note" + (o.varSizeFt > cap ? " warn" : "");
+    $("coverInfo").textContent = `The baked texture covers ${ft(bakeFt)} × ${ft(bakeFt)}, with no repeat inside it.`;
+    if (S.src) {
+      const srcPpf = S.src.width / o.tileFt, outPpf = o.outSize / bakeFt, r = outPpf / srcPpf;
+      const est = S.bytesPerPx ? ` · ≈ ${(S.bytesPerPx * o.outSize * o.outSize / 1048576).toFixed(0)} MB JPG` : "";
+      // A zoomed-out export of the preview area across ~2000 px of screen.
+      const screenPpf = 2000 / o.areaFt;
+      $("sizeInfo").textContent = `${Math.round(outPpf)} px/ft (source ${Math.round(srcPpf)}): ` +
+        (r > 0.97 ? "as sharp as the source" : `${Math.round(r * 100)}% of the source's sharpness`) +
+        (outPpf >= screenPpf ? ` · plenty for a ${ft(o.areaFt)}-wide export (~${Math.round(screenPpf)} px/ft)` : ` · soft for a ${ft(o.areaFt)}-wide export`) + est;
+      $("sizeInfo").className = "note" + (outPpf < screenPpf ? " warn" : "");
+      $("srcInfo").textContent = `${S.src.width} × ${S.src.height} px` + (S.src.width !== S.src.height ? " (not square: sizes use its width)" : "");
+    }
+    $("areaLabel").textContent = `${ft(o.areaFt)} × ${ft(o.areaFt)} of ground, like a zoomed-out SketchUp export`;
+    $("capPlain").textContent = `repeats every ${ft(o.tileFt)}`;
+    $("capBake").textContent = `repeats every ${ft(bakeFt)}`;
+  }
+
+  // ------------------------------------------------------------ rendering
+  function bakeKey(o) { const c = Object.assign({}, o); delete c.areaFt; delete c.outSize; return JSON.stringify(c); }
+  function opts(o) { return { tiles: o.tiles, tileFt: o.tileFt, cell: o.cell, softness: o.softness, rotate: o.rotate, seed: o.seed, brightness: o.brightness, tint: o.tint,
+                              varSizeFt: o.varSizeFt, grunge: o.grunge, grungeStrength: o.grungeStrength, grungeSizeFt: o.grungeSizeFt, grungeColor: o.grungeColor }; }
+
+  function bakePreview(o) {
+    const P = previewSize(o), pl = B.plan(S.model, opts(o), P), c = canvas(P, P), g = c.getContext("2d");
+    const id = g.createImageData(P, P);
+    B.bakeRect(pl, 0, 0, P, P, id.data); g.putImageData(id, 0, 0);
+    return c;
+  }
+
+  function drawViews(o) {
+    const bakeImg = S.full && S.fullKey === bakeKey(o) ? S.full : S.preview;
+    for (const id of ["cvPlain", "cvBake"]) { $(id).width = $(id).height = VIEW; }
+    tileFill($("cvPlain"), S.src, VIEW * o.tileFt / o.areaFt);
+    tileFill($("cvBake"), bakeImg, VIEW * o.tiles * o.tileFt / o.areaFt);
+
+    // Seam check: 2 x 2 copies with ticks where they meet.
+    const sc = $("cvSeam"); sc.width = sc.height = VIEW; tileFill(sc, bakeImg, VIEW / 2);
+    const g = sc.getContext("2d"); g.strokeStyle = "#f5a524"; g.lineWidth = 2;
+    for (const p of [VIEW / 2]) { g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 10); g.moveTo(p, VIEW); g.lineTo(p, VIEW - 10); g.moveTo(0, p); g.lineTo(10, p); g.moveTo(VIEW, p); g.lineTo(VIEW - 10, p); g.stroke(); }
+    drawClose(o);
+  }
+
+  // 1:1 close-up at the output's real resolution (computed just for this crop).
+  function drawClose(o) {
+    const bakeFt = o.tiles * o.tileFt, outPpf = o.outSize / bakeFt, srcPpf = S.src.width / o.tileFt;
+    const cv = $("cvClose"); cv.width = cv.height = CLOSE;
+    const key = bakeKey(o) + o.outSize;
+    if (S.closeKey !== key) {
+      const pl = B.plan(S.model, opts(o), o.outSize), g = cv.getContext("2d"), id = g.createImageData(CLOSE, CLOSE);
+      // Over the seam corner, so a seam would show right in the middle.
+      B.bakeRect(pl, o.outSize - CLOSE / 2, o.outSize - CLOSE / 2, CLOSE / 2, CLOSE / 2, tmp(CLOSE / 2));
+      const parts = [[o.outSize - CLOSE / 2, o.outSize - CLOSE / 2, 0, 0], [0, o.outSize - CLOSE / 2, CLOSE / 2, 0], [o.outSize - CLOSE / 2, 0, 0, CLOSE / 2], [0, 0, CLOSE / 2, CLOSE / 2]];
+      for (const [x0, y0, dx, dy] of parts) {
+        const part = new ImageData(CLOSE / 2, CLOSE / 2); B.bakeRect(pl, x0, y0, CLOSE / 2, CLOSE / 2, part.data); g.putImageData(part, dx, dy);
+      }
+      S.closeImg = g.getImageData(0, 0, CLOSE, CLOSE); S.closeKey = key;
+    } else cv.getContext("2d").putImageData(S.closeImg, 0, 0);
+    // Source at the same real scale.
+    const sv = $("cvSrcClose"); sv.width = sv.height = CLOSE;
+    const sg = sv.getContext("2d"), scale = outPpf / srcPpf, pat = sg.createPattern(S.src, "repeat");
+    pat.setTransform(new DOMMatrix().scale(scale)); sg.imageSmoothingQuality = "high"; sg.fillStyle = pat; sg.fillRect(0, 0, CLOSE, CLOSE);
+    $("closeLabel").textContent = `about ${ft(CLOSE / outPpf)} across, at ${o.outSize >= 1024 ? Math.round(o.outSize / 1024) + "K" : o.outSize} output; the middle is where the bake repeats`;
+  }
+  function tmp(n) { return new Uint8ClampedArray(n * n * 4); }
+
+  let timer = 0;
+  function changed() {
+    const o = read(); labels(o); save();
+    clearTimeout(timer);
+    timer = setTimeout(() => refresh(o), 120);
+  }
+  function refresh(o) {
+    if (!S.model) return;
+    const k = bakeKey(o);
+    if (S.previewKey !== k) {
+      S.preview = bakePreview(o); S.previewKey = k;
+      // File size estimate from the preview's own JPEG size.
+      S.preview.toBlob((b) => { if (b) { S.bytesPerPx = b.size / (S.preview.width * S.preview.width) * 0.85; labels(read()); } }, "image/jpeg", 0.92);
+    }
+    drawViews(o);
+    $("bSave").disabled = !(S.full && S.fullKey === k && S.fullSize === o.outSize);
+  }
+
+  async function setSource(img, name) {
+    status("Preparing the texture...");
+    await pause();
+    S.src = img; S.full = null;
+    const t = performance.now();
+    S.model = B.prepare(imageData(img));
+    console.log("prepare", Math.round(performance.now() - t), "ms");
+    $("thumb").src = (img.toDataURL ? img : (() => { const c = canvas(img.width, img.height); c.getContext("2d").drawImage(img, 0, 0); return c; })()).toDataURL();
+    $("srcName").textContent = name;
+    S.previewKey = S.closeKey = null;
+    status("");
+    changed();
+  }
+  function loadFile(f) {
+    if (!f || !/^image\//.test(f.type)) return;
+    const rd = new FileReader();
+    rd.onload = () => { const im = new Image(); im.onload = () => setSource(im, f.name); im.src = rd.result; };
+    rd.readAsDataURL(f);
+  }
+
+  async function bakeFull() {
+    const o = read(), N = o.outSize, strip = 256;
+    $("bBake").disabled = true; $("prog").hidden = false; $("prog").value = 0;
+    const t = performance.now();
+    status("Baking...");
+    await pause();
+    try {
+      const pl = B.plan(S.model, opts(o), N), c = canvas(N, N), g = c.getContext("2d");
+      for (let y = 0; y < N; y += strip) {
+        const h = Math.min(strip, N - y), id = new ImageData(N, h);
+        B.bakeRect(pl, 0, y, N, h, id.data); g.putImageData(id, 0, y);
+        $("prog").value = (y + h) / N; status(`Baking... ${Math.round((y + h) / N * 100)}%`);
+        await pause();
+      }
+      S.full = c; S.fullKey = bakeKey(o); S.fullSize = N;
+      const secs = (performance.now() - t) / 1000;
+      status("Encoding JPG...");
+      await pause();
+      c.toBlob((b) => {
+        S.blob = b; status("");
+        $("bakeInfo").textContent = `Baked ${N} × ${N} in ${secs.toFixed(1)} s · JPG ${(b.size / 1048576).toFixed(1)} MB. (In SketchUp this will be faster: it moves to the graphics card.)`;
+        $("bSave").disabled = false; $("bBake").disabled = false; $("prog").hidden = true;
+        drawViews(read());
+      }, "image/jpeg", 0.92);
+    } catch (e) {
+      status(""); $("bBake").disabled = false; $("prog").hidden = true;
+      $("bakeInfo").textContent = "Bake failed: " + e.message + " (try a smaller output size)";
+    }
+  }
+  function saveJpg() {
+    if (!S.blob) return;
+    const o = read(), a = document.createElement("a");
+    a.href = URL.createObjectURL(S.blob); a.download = `anti-tile-bake-${o.outSize}-seed${o.seed}.jpg`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  // ------------------------------------------------------------ events
+  ids.forEach((id) => $(id).addEventListener("input", changed));
+  $("bDice").addEventListener("click", () => { $("seed").value = 1 + Math.floor(Math.random() * 999999); changed(); });
+  $("bReset").addEventListener("click", () => { const keep = $("tileFt").value; write(DEF); $("tileFt").value = keep; changed(); });
+  $("bLoad").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", (e) => loadFile(e.target.files[0]));
+  $("bBake").addEventListener("click", bakeFull);
+  $("bSave").addEventListener("click", saveJpg);
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); if (ev === "drop" || e.target === document.documentElement) drop.classList.remove("over"); }));
+  document.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+
+  window.BakeTest = { S, read, refresh, setSource, bakeFull }; // for tests
+  write(DEF); load();
+  setSource(sample(), "Built-in sample gravel");
+})();
+</script>
+</body>
+</html>

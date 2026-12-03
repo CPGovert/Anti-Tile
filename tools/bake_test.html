@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Anti-Tile - Bake test</title>
+<style>
+  :root { --bg: #1d2025; --panel: #262a31; --line: #3a3f47; --text: #e6e8eb; --muted: #9aa1ab; --accent: #3b8fe0; --warn: #f5a524; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; display: flex; min-height: 100vh; }
+  aside { width: 330px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 14px 16px 30px; overflow-y: auto; height: 100vh; position: sticky; top: 0; }
+  main { flex: 1; padding: 16px 20px 40px; min-width: 0; }
+  h1 { font-size: 17px; margin: 0 0 2px; } h1 small { color: var(--muted); font-weight: normal; font-size: 12px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+  h3 { font-size: 14px; margin: 18px 0 8px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row > label:first-child { width: 96px; flex: none; color: var(--muted); }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .val { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+  .note.warn { color: var(--warn); }
+  input[type=number], input[type=text], select { background: #1b1e23; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
+  input[type=number] { width: 80px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: #31363e; color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .drop { border: 1px dashed var(--line); border-radius: 6px; padding: 10px; text-align: center; color: var(--muted); }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .drop img { max-width: 64px; max-height: 64px; display: block; margin: 0 auto 6px; image-rendering: auto; }
+  .views { display: flex; gap: 16px; flex-wrap: wrap; }
+  figure { margin: 0; }
+  figcaption { color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 10px; }
+  figcaption b { color: var(--text); font-weight: 600; }
+  canvas.view { display: block; background: #111; border-radius: 4px; }
+  #status { position: fixed; right: 16px; bottom: 16px; background: #000c; padding: 8px 12px; border-radius: 6px; display: none; }
+  progress { width: 100%; height: 8px; }
+  .help { max-width: 980px; color: var(--muted); }
+  .help b { color: var(--text); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Anti-Tile bake test <small>Phase 2 preview</small></h1>
+  <div class="note">Nothing is sent anywhere: everything runs in this page.</div>
+
+  <h2>Source texture</h2>
+  <div class="drop" id="drop"><img id="thumb" alt=""><span id="srcName">Built-in sample gravel</span><br>
+    <button id="bLoad">Load image...</button> or drop one here
+    <input type="file" id="file" accept="image/*" hidden></div>
+  <div class="row"><label for="tileFt">Texture size</label><input type="number" id="tileFt" min="0.25" step="0.25" value="5"> ft
+    <span class="note">(as in SketchUp)</span></div>
+  <div class="note" id="srcInfo"></div>
+
+  <h2>Bake</h2>
+  <div class="row"><label for="tiles">Covers</label><select id="tiles">
+    <option>4</option><option>6</option><option>8</option><option>12</option><option selected>16</option><option>24</option><option>32</option><option>40</option><option>48</option><option>64</option></select>
+    <span>× <span id="tilesB">8</span> tiles</span></div>
+  <div class="note" id="coverInfo"></div>
+  <div class="row"><label for="outSize">Output</label><select id="outSize">
+    <option value="1024">1K (1024 px)</option><option value="2048">2K (2048 px)</option><option value="4096">4K (4096 px)</option><option value="8192" selected>8K (8192 px)</option></select></div>
+  <div class="note" id="sizeInfo"></div>
+  <div class="row"><label for="cell">Piece size</label><input type="range" id="cell" min="0.25" max="1" step="0.05" value="0.5"><span class="val" id="cellV"></span></div>
+  <div class="note">How big each blended piece is, in source tiles. Smaller = more mixing, bigger = more of the original detail intact.</div>
+  <div class="row"><label for="softness">Blend</label><input type="range" id="softness" min="0" max="1" step="0.05" value="0.5"><span class="val" id="softnessV"></span></div>
+  <div class="row"><label for="rotate">Rotate pieces</label><input type="checkbox" id="rotate" checked><span class="note">off for directional textures (broom finish)</span></div>
+  <div class="row"><label for="seed">Seed</label><input type="number" id="seed" min="0" step="1" value="1"><button id="bDice">New seed</button></div>
+
+  <h2>Large-scale variation</h2>
+  <div class="note">Soft lighter/darker and warmer/cooler areas, much bigger than the texture. This is what reads from far away.</div>
+  <div class="row"><label for="brightness">Brightness</label><input type="range" id="brightness" min="0" max="30" step="1" value="8"><span class="val" id="brightnessV"></span></div>
+  <div class="row"><label for="tint">Warm / cool</label><input type="range" id="tint" min="0" max="15" step="1" value="3"><span class="val" id="tintV"></span></div>
+  <div class="row"><label for="varSize">Size</label><input type="range" id="varSize" min="5" max="100" step="1" value="25"><span class="val" id="varSizeV"></span></div>
+  <div class="note" id="varNote"></div>
+
+  <h2>Grunge</h2>
+  <div class="note">Dirt / wear blotches on top, like Twinmotion's grunge.</div>
+  <div class="row"><label for="grunge">Amount</label><input type="range" id="grunge" min="0" max="100" step="1" value="0"><span class="val" id="grungeV"></span></div>
+  <div class="row"><label for="grungeStrength">Strength</label><input type="range" id="grungeStrength" min="0" max="100" step="1" value="60"><span class="val" id="grungeStrengthV"></span></div>
+  <div class="row"><label for="grungeSize">Size</label><input type="range" id="grungeSize" min="1" max="50" step="1" value="8"><span class="val" id="grungeSizeV"></span></div>
+  <div class="row"><label for="grungeColor">Colour</label><input type="color" id="grungeColor" value="#5c4d3d"><span class="note">grey = neutral darkening</span></div>
+
+  <h2>Preview</h2>
+  <div class="row"><label for="areaFt">Area shown</label><input type="number" id="areaFt" min="10" step="10" value="200"> ft square</div>
+  <div class="row" style="margin-top:14px"><button id="bReset">Reset to defaults</button></div>
+
+  <h2>Full-size bake</h2>
+  <button class="primary" id="bBake">Bake full size</button>
+  <button id="bSave" disabled>Save JPG...</button>
+  <div style="margin-top:8px"><progress id="prog" value="0" max="1" hidden></progress></div>
+  <div class="note" id="bakeInfo">Previews use a smaller bake. Bake full size to check the close-up and save the image.</div>
+</aside>
+
+<main>
+  <h3>Zoomed out <span class="note" id="areaLabel"></span></h3>
+  <div class="views">
+    <figure><figcaption><b>Plain repeat</b><span id="capPlain"></span></figcaption><canvas class="view" id="cvPlain"></canvas></figure>
+    <figure><figcaption><b>Anti-Tile bake</b><span id="capBake"></span></figcaption><canvas class="view" id="cvBake"></canvas></figure>
+  </div>
+
+  <h3>Close-up, 1:1 pixels <span class="note" id="closeLabel"></span></h3>
+  <div class="views">
+    <figure><figcaption><b>Source</b></figcaption><canvas class="view" id="cvSrcClose"></canvas></figure>
+    <figure><figcaption><b>Bake</b><span id="capClose"></span></figcaption><canvas class="view" id="cvClose"></canvas></figure>
+  </div>
+
+  <h3>Seam check <span class="note">the bake repeated 2 × 2; no line should show where the copies meet (ticks)</span></h3>
+  <canvas class="view" id="cvSeam"></canvas>
+
+  <h3>What to look for</h3>
+  <div class="help">
+    <p><b>Covers:</b> for zoomed-out exports the bake can cover far more ground than its sharpness suggests: an 8K bake over 200'
+      still has 4× the detail a 200'-wide export can show. Big coverage means the grunge and variation never visibly repeat.
+      Close-ups get softer; those are Twinmotion's job anyway.</p>
+    <p><b>Zoomed out:</b> the plain repeat shows a grid; the bake shouldn't. Turn up <b>Brightness</b> and <b>Size</b> until the ground
+      looks naturally uneven from far away, without obvious spots.</p>
+    <p><b>Close-up:</b> stones should stay sharp and keep their colours. If it looks blurry or smeared, make <b>Piece size</b> bigger
+      or <b>Blend</b> lower.</p>
+    <p><b>Grunge:</b> try Amount 30-50%. It is baked into the new material only, so Twinmotion still gets the clean originals.</p>
+    <p>Send me screenshots of settings you like (or don't) with your own textures (Load image...).</p>
+  </div>
+</main>
+<div id="status"></div>
+
+<script src="../src/cg_anti_tile/ui/bake.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const B = window.AntiTileBake;
+  const VIEW = 440, CLOSE = 300;
+  const previewSize = (o) => o.tiles > 12 ? 1024 : 512;
+  const DEF = { tileFt: 5, tiles: "16", outSize: "8192", cell: 0.5, softness: 0.5, rotate: true, seed: 1, brightness: 8, tint: 3, varSize: 25,
+                grunge: 0, grungeStrength: 60, grungeSize: 8, grungeColor: "#5c4d3d", areaFt: 200 };
+  const S = { src: null, model: null, preview: null, full: null, fullKey: null, busy: false };
+
+  // ------------------------------------------------------------ helpers
+  function canvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+  function status(msg) { $("status").style.display = msg ? "block" : "none"; $("status").textContent = msg || ""; }
+  const pause = () => new Promise((r) => setTimeout(r, 0));
+  function ft(x) { // feet with inches and 1/16" fractions, like SketchUp
+    let inch = Math.round(x * 12 * 16) / 16, f = Math.floor(inch / 12 + 1e-9); inch -= f * 12;
+    const whole = Math.floor(inch + 1e-9), frac = Math.round((inch - whole) * 16);
+    let s = f ? f + "'" : ""; if (whole || frac) { let fr = ""; if (frac) { let n = frac, d = 16; while (n % 2 === 0) { n /= 2; d /= 2; } fr = (whole ? " " : "") + n + "/" + d; } s += (s ? " " : "") + (whole || "") + fr + '"'; }
+    return s || "0\"";
+  }
+  function hexRGB(h) { return [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255); }
+
+  // Good downscale: halve repeatedly, then one final smooth step (like mip maps).
+  function downscale(img, w, h) {
+    let cur = img, cw = img.width, ch = img.height;
+    while (cw / 2 >= w && ch / 2 >= h) {
+      const n = canvas(Math.max(1, Math.round(cw / 2)), Math.max(1, Math.round(ch / 2))), g = n.getContext("2d");
+      g.imageSmoothingQuality = "high"; g.drawImage(cur, 0, 0, n.width, n.height); cur = n; cw = n.width; ch = n.height;
+    }
+    const out = canvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h))), g = out.getContext("2d");
+    g.imageSmoothingQuality = "high"; g.drawImage(cur, 0, 0, out.width, out.height);
+    return out;
+  }
+  // Fill a canvas with img repeated every `tilePx` (may be fractional) pixels.
+  function tileFill(cv, img, tilePx) {
+    const g = cv.getContext("2d"), n = Math.max(1, Math.ceil(tilePx));
+    const t = downscale(img, n, n), pat = g.createPattern(t, "repeat");
+    pat.setTransform(new DOMMatrix().scale(tilePx / n));
+    g.fillStyle = pat; g.fillRect(0, 0, cv.width, cv.height);
+  }
+  function imageData(img) { const c = canvas(img.width, img.height), g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, img.width, img.height); }
+
+  // Built-in sample: seamless gravel with a few memorable blotches.
+  function sample() {
+    const n = 512, c = canvas(n, n), g = c.getContext("2d");
+    let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    g.fillStyle = "#8b7f6d"; g.fillRect(0, 0, n, n);
+    const wrap = (f) => { for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) f(dx, dy); };
+    for (let i = 0; i < 5; i++) { const x = r() * n, y = r() * n, rad = 40 + r() * 70, d = r() < 0.5; wrap((dx, dy) => { const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad); gr.addColorStop(0, d ? "rgba(50,38,25,.35)" : "rgba(235,225,205,.25)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2); }); }
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * n, y = r() * n, rad = 1.5 + r() * r() * 9, v = 80 + r() * 130, a = r() * 3;
+      wrap((dx, dy) => { g.fillStyle = `rgba(0,0,0,.25)`; g.beginPath(); g.ellipse(x + dx + 1, y + dy + 1.2, rad, rad * .72, a, 0, 7); g.fill();
+                         g.fillStyle = `rgb(${v},${v * .93 | 0},${v * .82 | 0})`; g.beginPath(); g.ellipse(x + dx, y + dy, rad, rad * .72, a, 0, 7); g.fill(); });
+    }
+    return c;
+  }
+
+  // ------------------------------------------------------------ settings
+  const ids = Object.keys(DEF);
+  function read() {
+    const v = (id) => $(id).type === "checkbox" ? $(id).checked : $(id).value;
+    const o = {};
+    ids.forEach((id) => o[id] = v(id));
+    return {
+      tileFt: Math.max(0.25, +o.tileFt || 5), tiles: +o.tiles, outSize: +o.outSize, cell: +o.cell, softness: +o.softness, rotate: o.rotate,
+      seed: Math.abs(parseInt(o.seed, 10) || 0), brightness: o.brightness / 100, tint: o.tint / 100, varSizeFt: +o.varSize,
+      grunge: o.grunge / 100, grungeStrength: o.grungeStrength / 100, grungeSizeFt: +o.grungeSize, grungeColor: hexRGB(o.grungeColor),
+      areaFt: Math.max(10, +o.areaFt || 200),
+    };
+  }
+  function write(d) { ids.forEach((id) => { if ($(id).type === "checkbox") $(id).checked = d[id]; else $(id).value = d[id]; }); }
+  function save() { try { localStorage.setItem("antiTileBakeTest", JSON.stringify(Object.fromEntries(ids.map((id) => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value])))); } catch (e) { /* file:// may refuse */ } }
+  function load() { try { const d = JSON.parse(localStorage.getItem("antiTileBakeTest")); if (d) write(Object.assign({}, DEF, d)); } catch (e) { /* ignore */ } }
+
+  function labels(o) {
+    $("cellV").textContent = o.cell.toFixed(2); $("softnessV").textContent = Math.round(o.softness * 100) + "%";
+    $("brightnessV").textContent = "±" + Math.round(o.brightness * 100) + "%"; $("tintV").textContent = "±" + Math.round(o.tint * 100) + "%";
+    $("varSizeV").textContent = o.varSizeFt + "'"; $("grungeV").textContent = Math.round(o.grunge * 100) + "%";
+    $("grungeStrengthV").textContent = Math.round(o.grungeStrength * 100) + "%"; $("grungeSizeV").textContent = o.grungeSizeFt + "'";
+    $("tilesB").textContent = o.tiles;
+    const bakeFt = o.tiles * o.tileFt;
+    const cap = bakeFt / 1.5;
+    $("varNote").textContent = o.varSizeFt > cap ? `Used as ${ft(cap)}: variation has to be smaller than the bake (${ft(bakeFt)}), or the bake's repeat shows. Make the bake cover more tiles for bigger variation.` : "";
+    $("varNote").className = "note" + (o.varSizeFt > cap ? " warn" : "");
+    $("coverInfo").textContent = `The baked texture covers ${ft(bakeFt)} × ${ft(bakeFt)}, with no repeat inside it.`;
+    if (S.src) {
+      const srcPpf = S.src.width / o.tileFt, outPpf = o.outSize / bakeFt, r = outPpf / srcPpf;
+      const est = S.bytesPerPx ? ` · ≈ ${(S.bytesPerPx * o.outSize * o.outSize / 1048576).toFixed(0)} MB JPG` : "";
+      // A zoomed-out export of the preview area across ~2000 px of screen.
+      const screenPpf = 2000 / o.areaFt;
+      $("sizeInfo").textContent = `${Math.round(outPpf)} px/ft (source ${Math.round(srcPpf)}): ` +
+        (r > 0.97 ? "as sharp as the source" : `${Math.round(r * 100)}% of the source's sharpness`) +
+        (outPpf >= screenPpf ? ` · plenty for a ${ft(o.areaFt)}-wide export (~${Math.round(screenPpf)} px/ft)` : ` · soft for a ${ft(o.areaFt)}-wide export`) + est;
+      $("sizeInfo").className = "note" + (outPpf < screenPpf ? " warn" : "");
+      $("srcInfo").textContent = `${S.src.width} × ${S.src.height} px` + (S.src.width !== S.src.height ? " (not square: sizes use its width)" : "");
+    }
+    $("areaLabel").textContent = `${ft(o.areaFt)} × ${ft(o.areaFt)} of ground, like a zoomed-out SketchUp export`;
+    $("capPlain").textContent = `repeats every ${ft(o.tileFt)}`;
+    $("capBake").textContent = `repeats every ${ft(bakeFt)}`;
+  }
+
+  // ------------------------------------------------------------ rendering
+  function bakeKey(o) { const c = Object.assign({}, o); delete c.areaFt; delete c.outSize; return JSON.stringify(c); }
+  function opts(o) { return { tiles: o.tiles, tileFt: o.tileFt, cell: o.cell, softness: o.softness, rotate: o.rotate, seed: o.seed, brightness: o.brightness, tint: o.tint,
+                              varSizeFt: o.varSizeFt, grunge: o.grunge, grungeStrength: o.grungeStrength, grungeSizeFt: o.grungeSizeFt, grungeColor: o.grungeColor }; }
+
+  function bakePreview(o) {
+    const P = previewSize(o), pl = B.plan(S.model, opts(o), P), c = canvas(P, P), g = c.getContext("2d");
+    const id = g.createImageData(P, P);
+    B.bakeRect(pl, 0, 0, P, P, id.data); g.putImageData(id, 0, 0);
+    return c;
+  }
+
+  function drawViews(o) {
+    const bakeImg = S.full && S.fullKey === bakeKey(o) ? S.full : S.preview;
+    for (const id of ["cvPlain", "cvBake"]) { $(id).width = $(id).height = VIEW; }
+    tileFill($("cvPlain"), S.src, VIEW * o.tileFt / o.areaFt);
+    tileFill($("cvBake"), bakeImg, VIEW * o.tiles * o.tileFt / o.areaFt);
+
+    // Seam check: 2 x 2 copies with ticks where they meet.
+    const sc = $("cvSeam"); sc.width = sc.height = VIEW; tileFill(sc, bakeImg, VIEW / 2);
+    const g = sc.getContext("2d"); g.strokeStyle = "#f5a524"; g.lineWidth = 2;
+    for (const p of [VIEW / 2]) { g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 10); g.moveTo(p, VIEW); g.lineTo(p, VIEW - 10); g.moveTo(0, p); g.lineTo(10, p); g.moveTo(VIEW, p); g.lineTo(VIEW - 10, p); g.stroke(); }
+    drawClose(o);
+  }
+
+  // 1:1 close-up at the output's real resolution (computed just for this crop).
+  function drawClose(o) {
+    const bakeFt = o.tiles * o.tileFt, outPpf = o.outSize / bakeFt, srcPpf = S.src.width / o.tileFt;
+    const cv = $("cvClose"); cv.width = cv.height = CLOSE;
+    const key = bakeKey(o) + o.outSize;
+    if (S.closeKey !== key) {
+      const pl = B.plan(S.model, opts(o), o.outSize), g = cv.getContext("2d"), id = g.createImageData(CLOSE, CLOSE);
+      // Over the seam corner, so a seam would show right in the middle.
+      B.bakeRect(pl, o.outSize - CLOSE / 2, o.outSize - CLOSE / 2, CLOSE / 2, CLOSE / 2, tmp(CLOSE / 2));
+      const parts = [[o.outSize - CLOSE / 2, o.outSize - CLOSE / 2, 0, 0], [0, o.outSize - CLOSE / 2, CLOSE / 2, 0], [o.outSize - CLOSE / 2, 0, 0, CLOSE / 2], [0, 0, CLOSE / 2, CLOSE / 2]];
+      for (const [x0, y0, dx, dy] of parts) {
+        const part = new ImageData(CLOSE / 2, CLOSE / 2); B.bakeRect(pl, x0, y0, CLOSE / 2, CLOSE / 2, part.data); g.putImageData(part, dx, dy);
+      }
+      S.closeImg = g.getImageData(0, 0, CLOSE, CLOSE); S.closeKey = key;
+    } else cv.getContext("2d").putImageData(S.closeImg, 0, 0);
+    // Source at the same real scale.
+    const sv = $("cvSrcClose"); sv.width = sv.height = CLOSE;
+    const sg = sv.getContext("2d"), scale = outPpf / srcPpf, pat = sg.createPattern(S.src, "repeat");
+    pat.setTransform(new DOMMatrix().scale(scale)); sg.imageSmoothingQuality = "high"; sg.fillStyle = pat; sg.fillRect(0, 0, CLOSE, CLOSE);
+    $("closeLabel").textContent = `about ${ft(CLOSE / outPpf)} across, at ${o.outSize >= 1024 ? Math.round(o.outSize / 1024) + "K" : o.outSize} output; the middle is where the bake repeats`;
+  }
+  function tmp(n) { return new Uint8ClampedArray(n * n * 4); }
+
+  let timer = 0;
+  function changed() {
+    const o = read(); labels(o); save();
+    clearTimeout(timer);
+    timer = setTimeout(() => refresh(o), 120);
+  }
+  function refresh(o) {
+    if (!S.model) return;
+    const k = bakeKey(o);
+    if (S.previewKey !== k) {
+      S.preview = bakePreview(o); S.previewKey = k;
+      // File size estimate from the preview's own JPEG size.
+      S.preview.toBlob((b) => { if (b) { S.bytesPerPx = b.size / (S.preview.width * S.preview.width) * 0.85; labels(read()); } }, "image/jpeg", 0.92);
+    }
+    drawViews(o);
+    $("bSave").disabled = !(S.full && S.fullKey === k && S.fullSize === o.outSize);
+  }
+
+  async function setSource(img, name) {
+    status("Preparing the texture...");
+    await pause();
+    S.src = img; S.full = null;
+    const t = performance.now();
+    S.model = B.prepare(imageData(img));
+    console.log("prepare", Math.round(performance.now() - t), "ms");
+    $("thumb").src = (img.toDataURL ? img : (() => { const c = canvas(img.width, img.height); c.getContext("2d").drawImage(img, 0, 0); return c; })()).toDataURL();
+    $("srcName").textContent = name;
+    S.previewKey = S.closeKey = null;
+    status("");
+    changed();
+  }
+  function loadFile(f) {
+    if (!f || !/^image\//.test(f.type)) return;
+    const rd = new FileReader();
+    rd.onload = () => { const im = new Image(); im.onload = () => setSource(im, f.name); im.src = rd.result; };
+    rd.readAsDataURL(f);
+  }
+
+  async function bakeFull() {
+    const o = read(), N = o.outSize, strip = 256;
+    $("bBake").disabled = true; $("prog").hidden = false; $("prog").value = 0;
+    const t = performance.now();
+    status("Baking...");
+    await pause();
+    try {
+      const pl = B.plan(S.model, opts(o), N), c = canvas(N, N), g = c.getContext("2d");
+      for (let y = 0; y < N; y += strip) {
+        const h = Math.min(strip, N - y), id = new ImageData(N, h);
+        B.bakeRect(pl, 0, y, N, h, id.data); g.putImageData(id, 0, y);
+        $("prog").value = (y + h) / N; status(`Baking... ${Math.round((y + h) / N * 100)}%`);
+        await pause();
+      }
+      S.full = c; S.fullKey = bakeKey(o); S.fullSize = N;
+      const secs = (performance.now() - t) / 1000;
+      status("Encoding JPG...");
+      await pause();
+      c.toBlob((b) => {
+        S.blob = b; status("");
+        $("bakeInfo").textContent = `Baked ${N} × ${N} in ${secs.toFixed(1)} s · JPG ${(b.size / 1048576).toFixed(1)} MB. (In SketchUp this will be faster: it moves to the graphics card.)`;
+        $("bSave").disabled = false; $("bBake").disabled = false; $("prog").hidden = true;
+        drawViews(read());
+      }, "image/jpeg", 0.92);
+    } catch (e) {
+      status(""); $("bBake").disabled = false; $("prog").hidden = true;
+      $("bakeInfo").textContent = "Bake failed: " + e.message + " (try a smaller output size)";
+    }
+  }
+  function saveJpg() {
+    if (!S.blob) return;
+    const o = read(), a = document.createElement("a");
+    a.href = URL.createObjectURL(S.blob); a.download = `anti-tile-bake-${o.outSize}-seed${o.seed}.jpg`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  // ------------------------------------------------------------ events
+  ids.forEach((id) => $(id).addEventListener("input", changed));
+  $("bDice").addEventListener("click", () => { $("seed").value = 1 + Math.floor(Math.random() * 999999); changed(); });
+  $("bReset").addEventListener("click", () => { const keep = $("tileFt").value; write(DEF); $("tileFt").value = keep; changed(); });
+  $("bLoad").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", (e) => loadFile(e.target.files[0]));
+  $("bBake").addEventListener("click", bakeFull);
+  $("bSave").addEventListener("click", saveJpg);
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); if (ev === "drop" || e.target === document.documentElement) drop.classList.remove("over"); }));
+  document.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+
+  window.BakeTest = { S, read, refresh, setSource, bakeFull }; // for tests
+  write(DEF); load();
+  setSource(sample(), "Built-in sample gravel");
+})();
+</script>
+</body>
+</html>
