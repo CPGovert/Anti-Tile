@@ -13,7 +13,7 @@ require 'json'
 
 module CGTools
   module AntiTile
-    VERSION = "0.1.2".freeze     # keep in step with ext.version and ui/app.js
+    VERSION = "0.1.3".freeze     # keep in step with ext.version and ui/app.js
     DICT    = "CGAntiTile".freeze # attribute dictionary on groups / materials
     TITLE   = "Anti-Tile".freeze
     MIN_SU  = 22                  # SketchUp 2022: Entities#build
@@ -102,7 +102,7 @@ module CGTools
       {
         "version" => VERSION, "tab" => tab, "su" => Sketchup.version.to_i,
         "materials" => material_list, "current" => default_material,
-        "selection" => selection_summary,
+        "selection" => selection_summary, "showing" => PatchMode.showing.to_s,
         "settings" => PatchMode.saved_settings, "defaults" => Settings::PATCH_DEFAULTS,
       }
     end
@@ -191,6 +191,12 @@ module CGTools
         js("done", r.merge("action" => "update")) if r
         js("selection", selection_summary)
       end
+      cb("toggle") { |which| toggle_now(%w[patches originals].include?(which) ? which.to_sym : nil) }
+      cb("remove") do
+        r = PatchMode.remove(PatchMode.selected_patch_groups)
+        js("done", r.merge("action" => "remove"))
+        js("selection", selection_summary)
+      end
       cb("save") { |json| PatchMode.save_settings(JSON.parse(json)) }
       cb("log") { |msg| puts "#{TITLE}: #{msg}" }
       @dlg.show
@@ -235,6 +241,23 @@ module CGTools
       guard("re-randomize") do
         r = PatchMode.rebuild(PatchMode.selected_patch_groups, new_seed: true)
         Sketchup.status_text = "#{TITLE}: re-randomized #{r['groups']} group(s), seed #{r['seed']}." if r
+        js("selection", selection_summary) if panel_open?
+      end
+    end
+
+    def self.toggle_now(which = nil)
+      r = PatchMode.toggle(which)
+      word = r["showing"] == "patches" ? "patches (for SketchUp exports)" : "original faces (for Twinmotion / Enscape)"
+      extra = r["recreated"] > 0 ? " Rebuilt #{r['recreated']} original face(s) for groups made before 0.1.3." : ""
+      Sketchup.status_text = "#{TITLE}: showing #{word}.#{extra}"
+      js("showing", r) if panel_open?
+      r
+    end
+
+    def self.remove_now
+      guard("remove patches") do
+        r = PatchMode.remove(PatchMode.selected_patch_groups)
+        Sketchup.status_text = "#{TITLE}: removed #{r['removed']} patch group(s); original faces restored."
         js("selection", selection_summary) if panel_open?
       end
     end
@@ -290,7 +313,7 @@ module CGTools
     def self.context_menu(menu)
       groups = PatchMode.selected_patch_groups
       ground = !PatchMode.selected_faces.empty? || !PatchMode.selected_instances.empty?
-      return unless ground || !groups.empty?
+      return unless ground || !groups.empty? || model.layers[PatchMode::TAG_PATCHES]
       menu.add_separator
       if ground
         menu.add_item("#{TITLE}: Patch Randomize...") { panel("patch") }
@@ -299,7 +322,9 @@ module CGTools
       unless groups.empty?
         menu.add_item("#{TITLE}: Re-randomize") { rerandomize_now }
         menu.add_item("#{TITLE}: Edit Settings...") { panel("patch") }
+        menu.add_item("#{TITLE}: Remove Patches (restore original)") { remove_now }
       end
+      menu.add_item("#{TITLE}: Toggle Originals / Patches") { guard("toggle") { toggle_now } } if model.layers[PatchMode::TAG_PATCHES]
     end
 
     unless file_loaded?(__FILE__)
@@ -308,6 +333,7 @@ module CGTools
           command("Patch Randomize", "patch", "Split the selected faces into patches with random texture positions.") { panel("patch") },
           command("Bake Non-Repeating Material", "bake", "Make a new material whose texture doesn't visibly repeat.") { panel("bake") },
           command("Re-randomize / Edit", "rerandom", "Change the settings or seed of a selected Anti-Tile patch group.") { edit_command },
+          command("Toggle Originals / Patches", "toggle", "Show the patches (SketchUp exports) or the untouched original faces (Twinmotion, Enscape).") { guard("toggle") { toggle_now } },
         ]
         tb = UI::Toolbar.new(TITLE)
         cmds.each { |c| tb.add_item(c) }
@@ -317,6 +343,9 @@ module CGTools
         cmds.each { |c| sub.add_item(c) }
         sub.add_separator
         sub.add_item("Re-randomize Selected Patch Groups") { rerandomize_now }
+        sub.add_item("Show Patches") { guard("toggle") { toggle_now(:patches) } }
+        sub.add_item("Show Original Faces") { guard("toggle") { toggle_now(:originals) } }
+        sub.add_item("Remove Selected Patch Groups (restore original)") { remove_now }
 
         UI.add_context_menu_handler { |menu| context_menu(menu) }
 

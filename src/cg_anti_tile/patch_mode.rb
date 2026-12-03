@@ -13,6 +13,10 @@ module CGTools
     module PatchMode
       WARN_PATCHES = 2000
       GROUP_NAME = "Anti-Tile patches".freeze
+      # The original face is kept, untouched, on its own tag; only one of
+      # these two tags is visible at a time (Toggle, the Tags panel, scenes).
+      TAG_ORIGINAL = "Anti-Tile: Original".freeze
+      TAG_PATCHES = "Anti-Tile: Patches".freeze
 
       class UserError < StandardError; end
 
@@ -61,15 +65,19 @@ module CGTools
         end
       end
 
+      def self.original_face?(f)
+        f.get_attribute(DICT, "type") == "original"
+      end
+
       def self.selected_faces
-        model.selection.to_a.grep(Sketchup::Face)
+        model.selection.to_a.grep(Sketchup::Face).reject { |f| original_face?(f) }
       end
 
       # Faces inside a selected group/component: the ones painted with the
       # source material (or unpainted ones when the instance itself carries
       # it). Patch groups already inside are left alone - they aren't faces.
       def self.instance_faces(inst, material)
-        faces = inst.definition.entities.to_a.grep(Sketchup::Face)
+        faces = inst.definition.entities.to_a.grep(Sketchup::Face).reject { |f| original_face?(f) }
         hit = faces.select { |f| f.material == material || f.back_material == material }
         hit = faces.select { |f| f.material.nil? } if hit.empty? && inst.material == material
         hit
@@ -193,6 +201,8 @@ module CGTools
           e.soft = true
           e.smooth = true
         end
+        tag = patches_tag
+        ents.to_a.each { |e| e.layer = tag if e.respond_to?(:layer=) }
         made.size
       end
 
@@ -288,15 +298,14 @@ module CGTools
             ents = face.parent.entities
             group = ents.add_group
             group.name = GROUP_NAME
-            group.layer = face.layer
-            edges = face.edges
-            face.erase!
-            edges.each { |e| e.erase! if e.valid? && e.faces.empty? }
+            group.layer = face.layer # its own tag still hides it; the contents go on "Patches"
             n = fill(group, data, material, settings)
             store(group, data, material, settings, n)
+            keep_original(face, group)
             groups << group
             patches += n
           end
+          show(:patches)
           model.commit_operation
         rescue StandardError
           model.abort_operation
@@ -345,6 +354,121 @@ module CGTools
         end
         model.active_view.invalidate
         { "groups" => plans.size, "patches" => patches, "seed" => plans.first[3]["seed"], "check" => last_check }
+      end
+
+      # ------------------------------------------------------------------
+      # Original faces: kept, hidden by tag, never edited
+
+      def self.original_tag; model.layers.add(TAG_ORIGINAL) end
+      def self.patches_tag; model.layers.add(TAG_PATCHES) end
+
+      # Move the face onto the Original tag (remembering its own tag) and
+      # link it with its patch group both ways.
+      def self.keep_original(face, group)
+        face.set_attribute(DICT, "type", "original")
+        face.set_attribute(DICT, "tag", face.layer ? face.layer.name : nil)
+        face.layer = original_tag
+        group.set_attribute(DICT, "original", face.persistent_id)
+      end
+
+      def self.original_of(group)
+        pid = group.get_attribute(DICT, "original")
+        f = pid && model.find_entity_by_persistent_id(pid)
+        f.is_a?(Sketchup::Face) && f.valid? && original_face?(f) ? f : nil
+      end
+
+      # Patch groups made before 0.1.3 replaced the face. Rebuild it once
+      # from the stored outline (plain texture position) so the toggle works.
+      def self.recreate_original(group)
+        data = group_info(group)["data"] or return nil
+        ents = group.parent.entities
+        sp = Space.new(model, ents)
+        t = group.transformation
+        pts = data["loops"].map { |l| l.map { |p| sp.write(Geom::Point3d.new(*p).transform(t).to_a) } }
+        face = nil
+        ents.build { |b| face = b.add_face(pts[0], holes: pts[1..]) }
+        return nil unless face
+        want = Geom::Vector3d.new(*data["normal"]).transform(t)
+        face.reverse! if Frame.dot(sp.read_vector(face.normal), [want.x, want.y, want.z]) < 0
+        f, b = data["keep"].map { |n| n && model.materials[n] }
+        src = model.materials[group.get_attribute(DICT, "source").to_s]
+        front, back = data["sides"]
+        face.material = front ? src : f
+        face.back_material = back ? src : b
+        face.set_attribute(DICT, "type", "original")
+        face.set_attribute(DICT, "tag", group.layer ? group.layer.name : nil)
+        face.layer = original_tag
+        tag = patches_tag
+        group.entities.to_a.each { |e| e.layer = tag if e.respond_to?(:layer=) }
+        group.set_attribute(DICT, "original", face.persistent_id)
+        face
+      end
+
+      def self.all_patch_groups(ents = model.entities, out = [], seen = {})
+        ents.to_a.each do |e|
+          next unless e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)
+          out << e if patch_group?(e)
+          d = e.definition
+          next if seen[d]
+          seen[d] = true
+          all_patch_groups(d.entities, out, seen)
+        end
+        out
+      end
+
+      # Which is showing: :patches, :originals (or :patches when untouched).
+      def self.showing
+        t = model.layers[TAG_PATCHES]
+        t && !t.visible? ? :originals : :patches
+      end
+
+      def self.show(which)
+        patches_tag.visible = which == :patches
+        original_tag.visible = which != :patches
+      end
+
+      # Model-wide: patches for SketchUp exports, originals for Twinmotion.
+      def self.toggle(which = nil)
+        which ||= showing == :patches ? :originals : :patches
+        model.start_operation(which == :patches ? "Anti-Tile: Show Patches" : "Anti-Tile: Show Originals", true)
+        begin
+          made = 0
+          all_patch_groups.each { |g| made += 1 if !original_of(g) && recreate_original(g) }
+          show(which)
+          model.commit_operation
+        rescue StandardError
+          model.abort_operation
+          raise
+        end
+        model.active_view.invalidate
+        { "showing" => which.to_s, "recreated" => made }
+      end
+
+      # Delete selected patch groups and put their original faces back on
+      # their own tags, exactly as they were.
+      def self.remove(groups)
+        groups = groups.select { |g| patch_group?(g) }
+        raise UserError, "Select a patch group made by Anti-Tile first." if groups.empty?
+        model.start_operation("Anti-Tile: Remove Patches", true)
+        begin
+          restored = 0
+          groups.each do |g|
+            face = original_of(g) || recreate_original(g)
+            if face
+              name = face.get_attribute(DICT, "tag")
+              face.layer = (name && model.layers[name]) || model.layers[0]
+              face.delete_attribute(DICT)
+              restored += 1
+            end
+            g.erase!
+          end
+          model.commit_operation
+          model.active_view.invalidate
+          { "removed" => groups.size, "restored" => restored }
+        rescue StandardError
+          model.abort_operation
+          raise
+        end
       end
 
       # ------------------------------------------------------------------

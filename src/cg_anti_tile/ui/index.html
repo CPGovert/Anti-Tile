@@ -52,6 +52,10 @@
 <main>
 <section id="pPatch" class="on">
   <div id="sel">Nothing selected</div>
+  <div class="row" id="showRow"><label>Model shows</label>
+    <div class="seg"><button id="sPatches" class="on" title="For SketchUp exports">Patches</button><button id="sOriginals" title="Untouched faces, for Twinmotion / Enscape">Original faces</button></div>
+  </div>
+  <div class="row"><label></label><span class="note" id="showNote"></span></div>
 
   <div class="row"><label for="material">Material</label><select id="material"></select></div>
   <div class="row"><label></label><span class="note" id="tileInfo"></span></div>
@@ -84,12 +88,15 @@
   <div class="actions">
     <button id="bReset">Reset to defaults</button>
     <span class="spacer"></span>
+    <button id="bRemove" hidden title="Delete the patch group and show the original face again">Remove</button>
     <button id="bReroll" hidden>Re-randomize</button>
     <button id="bUpdate" class="primary" hidden>Apply to group</button>
     <button id="bApply" class="primary" disabled>Randomize patches</button>
   </div>
   <hr>
-  <p class="note">Each face is replaced by a group of patches; one Ctrl+Z undoes it.
+  <p class="note">Each face gets a group of patches on top of it; the face itself is kept,
+    untouched, on the tag "Anti-Tile: Original". <b>Model shows</b> switches every patch group in the
+    model at once. One Ctrl+Z undoes Randomize.
     Click a patch group and use <b>Re-randomize / Edit</b> to change it later.
     Repainting a patch with the Paint Bucket resets that patch's random position.</p>
 </section>

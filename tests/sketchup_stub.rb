@@ -451,6 +451,34 @@ module Sketchup
     end
   end
 
+  class Layer < Entity
+    attr_accessor :name, :visible
+    def initialize(name) @name, @visible = name, true end
+    def visible?; @visible end
+  end
+
+  class Layers
+    include Enumerable
+    def initialize; @list = [Layer.new("Layer0")] end
+    def add(name) self[name] || (@list << Layer.new(name)).last end
+    def [](k) k.is_a?(Integer) ? @list[k] : @list.find { |l| l.name == k } end
+    def each(&b) @list.each(&b) end
+  end
+
+  class Entity
+    def persistent_id; @persistent_id ||= (Entity.next_pid += 1) end
+    class << self; attr_accessor :next_pid end
+    self.next_pid = 1000
+  end
+
+  class Edge
+    attr_accessor :layer
+  end
+
+  class Drawingelement
+    def parent; parent_entities.owner end
+  end
+
   class View
     attr_reader :invalidated
     def invalidate; @invalidated = true; self end
@@ -464,6 +492,19 @@ module Sketchup
     def active_entities; @active_entities || entities end
     def active_view; @view ||= View.new end
     def positions; @positions ||= [] end
+    def layers; @layers ||= Layers.new end
+    # Walks the model like SketchUp's lookup does (faces and groups at any depth).
+    def find_entity_by_persistent_id(pid)
+      walk = lambda do |ents|
+        ents.each do |e|
+          return e if e.persistent_id == pid
+          r = walk.call(e.definition.entities) if e.is_a?(Drawingelement) && e.definition
+          return r if r
+        end
+        nil
+      end
+      walk.call(entities)
+    end
   end
 
   @defaults = {}

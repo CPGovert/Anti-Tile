@@ -64,6 +64,8 @@ window.sketchup = {
   apply(j) { __calls.push('apply:' + j); setTimeout(() => { App.done({ action: 'apply', faces: 1, patches: 61, check: true }); App.selection({ faces: 0, instances: 0, groups: 1, group: { source: 'Gravel', patches: 61, settings: JSON.parse(j).settings } }); }, 0); },
   rerandomize() { __calls.push('rerandomize'); setTimeout(() => App.done({ action: 'rerandomize', groups: 1, patches: 58, seed: 777 }), 0); },
   update(j) { __calls.push('update:' + j); },
+  toggle(w) { __calls.push('toggle:' + w); setTimeout(() => App.showing({ showing: w, recreated: w === 'originals' ? 2 : 0 }), 0); },
+  remove() { __calls.push('remove'); setTimeout(() => { App.done({ action: 'remove', removed: 1, restored: 1 }); App.selection({ faces: 0, instances: 0, groups: 0 }); }, 0); },
   save(j) { __calls.push('save'); },
   log(m) { __calls.push('log:' + m); },
 };
@@ -140,6 +142,17 @@ with sync_playwright() as p:
         check("edit mode banner", "Editing 1 patch group (seed 42" in pg.inner_text("#sel"), pg.inner_text("#sel"))
         pg.click("#bReroll"); pg.wait_for_timeout(200)
         check("Re-randomize round trip", "rerandomize" in pg.evaluate("__calls") and "seed 777" in pg.inner_text("#toast"), pg.inner_text("#toast"))
+
+        check("Remove button in edit mode", pg.is_visible("#bRemove"))
+        pg.click("#sOriginals"); pg.wait_for_timeout(200)
+        check("Model shows: Original faces", "toggle:originals" in pg.evaluate("__calls") and "on" in pg.get_attribute("#sOriginals", "class")
+              and "Twinmotion" in pg.inner_text("#showNote"), pg.inner_text("#showNote"))
+        check("old groups rebuilt: toast says so", "Rebuilt 2 original faces" in pg.inner_text("#toast"), pg.inner_text("#toast"))
+        pg.screenshot(path=os.path.join(shots, "panel_originals.png"))
+        pg.click("#sPatches"); pg.wait_for_timeout(200)
+        check("Model shows: Patches", "on" in pg.get_attribute("#sPatches", "class") and "SketchUp exports" in pg.inner_text("#showNote"))
+        pg.click("#bRemove"); pg.wait_for_timeout(200)
+        check("Remove round trip", "remove" in pg.evaluate("__calls") and "restored" in pg.inner_text("#toast") and pg.is_visible("#bApply"), pg.inner_text("#toast"))
 
         pg.click("#bReset"); pg.wait_for_timeout(100)
         check("Reset to defaults", pg.input_value("#seed") == "1" and pg.input_value("#scale") == "8" and "1.0 × texture (auto)" in pg.inner_text("#patchTiles"), pg.inner_text("#patchTiles"))

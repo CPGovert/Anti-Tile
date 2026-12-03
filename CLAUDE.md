@@ -34,7 +34,7 @@ src/cg_anti_tile/patch_mode.rb   Mode 1 on the SketchUp side (faces -> patch gro
 src/cg_anti_tile/logic/          PURE Ruby, no SketchUp calls: rng, geom2d, frame,
                                  settings, layout (Voronoi / mirror stripes, UV maps)
 src/cg_anti_tile/ui/             index.html, app.js (VERSION), preview.js     <- version 3
-src/cg_anti_tile/icons/          patch / bake / rerandom: SVG + 24px PNG
+src/cg_anti_tile/icons/          patch / bake / rerandom / toggle: SVG + 24px PNG
 tools/build.py                   src/ -> dist/<id>-<version>.rbz  (--check, --release)
 tools/render_icons.py            SVG -> PNG + docs/icons.png preview sheet
 tests/run_all.sh                 everything below
@@ -114,6 +114,13 @@ root. Extension Manager → Install Extension installs it.
 - **Patch size <= texture size** (Chris's test, v0.1.1): a patch bigger than the
   texture shows the repeat inside itself. Default is 1 x texture; patch size is
   stored as a length (`patch_size`), resolved per material by `Settings.resolve`.
+- **Originals are kept, never deleted (0.1.3).** Chris toggles between patches
+  (SketchUp exports) and the untouched faces (Twinmotion/Enscape). Original face
+  on tag "Anti-Tile: Original" (attr type=original, tag=its old tag); patch group
+  stays on the face's tag, its contents on "Anti-Tile: Patches"; linked by
+  `persistent_id` (`find_entity_by_persistent_id`, SU 2020.2). Ruby code that
+  looks for faces to patch must skip `original_face?`. Pre-0.1.3 groups get a
+  face rebuilt from stored loops on the first toggle.
 - ruby.sketchup.com is on the environment's allowed hosts: check API names there.
 - Template bug noticed: `new_extension.py` also rewrites CLAUDE.md's "has it been
   renamed?" sentence, so it names the new file. Fix in the template.

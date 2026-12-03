@@ -41,8 +41,16 @@ class PatchModeTest < Minitest::Test
     r = PM.apply("Gravel", settings)
 
     assert_equal %i[start commit], ops, "one undo step"
-    assert face.deleted?, "original face replaced"
+    refute face.deleted?, "original face kept"
+    assert_equal "Anti-Tile: Original", face.layer.name, "original face moved to its own tag"
+    refute face.layer.visible?, "...which is hidden"
+    assert_nil face.material, "original face untouched otherwise (it was unpainted)"
     g = @model.entities.grep(Sketchup::Group).first
+    assert_equal face.persistent_id, g.get_attribute(EXT::DICT, "original")
+    assert_equal face, PM.original_of(g)
+    assert_nil g.layer, "group keeps the face's own tag"
+    assert g.entities.to_a.all? { |e| e.layer.name == "Anti-Tile: Patches" }, "patch faces and edges on the Patches tag"
+    assert @model.layers["Anti-Tile: Patches"].visible?
     assert_equal "Anti-Tile patches", g.name
     assert_equal "patch", g.get_attribute(EXT::DICT, "type")
     assert_equal "Gravel", g.get_attribute(EXT::DICT, "source")
@@ -149,8 +157,13 @@ class PatchModeTest < Minitest::Test
     @model.entities << g
     @model.selection.add(g)
     PM.apply("Gravel", settings)
-    assert ground.deleted?
-    refute wall.deleted?
+    refute ground.deleted?
+    assert_equal "original", ground.get_attribute(EXT::DICT, "type")
+    assert_nil wall.get_attribute(EXT::DICT, "type")
+    # Running it again on the group doesn't patch the hidden original.
+    @model.selection.clear
+    @model.selection.add(g)
+    assert_raises(PM::UserError) { PM.apply("Gravel", settings) }
   end
 
   def test_open_group_coordinates_are_converted
@@ -167,6 +180,60 @@ class PatchModeTest < Minitest::Test
     g = d.entities.grep(Sketchup::Group).first
     xs = JSON.parse(g.get_attribute(EXT::DICT, "data"))["loops"][0].map(&:first)
     assert_equal [0.0, 480.0], xs.minmax, "stored in the group's own axes"
+  end
+
+  def test_toggle_between_originals_and_patches
+    face = rect(@model.entities, 0, 0, 480, 360)
+    face.layer = @model.layers.add("Site")
+    @model.selection.add(face)
+    PM.apply("Gravel", settings)
+    g = @model.entities.grep(Sketchup::Group).first
+    assert_equal "Site", g.layer.name, "the Site tag still hides the patches"
+    assert_equal :patches, PM.showing
+    @model.operations.clear
+
+    r = PM.toggle
+    assert_equal({ "showing" => "originals", "recreated" => 0 }, r)
+    refute @model.layers["Anti-Tile: Patches"].visible?
+    assert @model.layers["Anti-Tile: Original"].visible?
+    assert_equal %i[start commit], ops
+    assert_equal :originals, PM.showing
+    assert_equal "patches", PM.toggle["showing"]
+    assert_equal "patches", PM.toggle(:patches)["showing"], "explicit choice"
+  end
+
+  def test_remove_restores_the_original
+    face = rect(@model.entities, 0, 0, 480, 360)
+    face.layer = @model.layers.add("Site")
+    @model.selection.add(face)
+    PM.apply("Gravel", settings)
+    g = @model.entities.grep(Sketchup::Group).first
+    r = PM.remove([g])
+    assert_equal({ "removed" => 1, "restored" => 1 }, r)
+    assert g.deleted?
+    assert_equal "Site", face.layer.name, "back on its own tag"
+    assert_nil face.get_attribute(EXT::DICT, "type")
+    assert_raises(PM::UserError) { PM.remove([face]) }
+  end
+
+  def test_old_groups_get_their_original_back
+    @model.selection.add(rect(@model.entities, 0, 0, 480, 360))
+    PM.apply("Gravel", settings)
+    g = @model.entities.grep(Sketchup::Group).first
+    old = @model.entities.grep(Sketchup::Face).first
+    old.erase! # as 0.1.2 did
+    g.delete_attribute(EXT::DICT, "original")
+    g.transformation = Geom::Transformation.translation(100, 0, 0) # moved since
+    r = PM.toggle
+    assert_equal 1, r["recreated"]
+    f = PM.original_of(g)
+    assert f
+    xs = f.outer_loop.vertices.map { |v| v.position.x }
+    assert_equal [100.0, 580.0], xs.minmax, "rebuilt where the group is now"
+    assert_equal @gravel, f.material
+    assert f.normal.z > 0
+    assert_equal "Anti-Tile: Original", f.layer.name
+    assert_equal 0, PM.toggle["recreated"], "only once"
   end
 
   def test_errors

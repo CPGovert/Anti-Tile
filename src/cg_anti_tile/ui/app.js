@@ -2,7 +2,7 @@
    Ruby answers by calling App.<fn>(data). */
 (function () {
   "use strict";
-  const VERSION = "0.1.2"; // keep in step with main.rb VERSION and the loader's ext.version
+  const VERSION = "0.1.3"; // keep in step with main.rb VERSION and the loader's ext.version
   const $ = (id) => document.getElementById(id);
   const SU = typeof window.sketchup !== "undefined";
 
@@ -118,7 +118,8 @@
   function updateButtons() {
     const s = S.selection, edit = s.groups > 0;
     $("bApply").hidden = edit;
-    $("bReroll").hidden = $("bUpdate").hidden = !edit;
+    $("bReroll").hidden = $("bUpdate").hidden = $("bRemove").hidden = !edit;
+    $("bRemove").disabled = S.busy;
     $("bApply").disabled = S.busy || !S.material || !(s.faces || s.instances);
     $("bUpdate").disabled = $("bReroll").disabled = S.busy || !S.material;
   }
@@ -164,8 +165,19 @@
       showSettings();
       S.selection = state.selection || S.selection;
       showSelection();
+      App.showing(state.showing || "patches");
       App.tab(state.tab || "patch");
       requestPreview();
+    },
+    // Which the model shows: patches (SketchUp exports) or the original faces.
+    showing(d) {
+      S.showing = typeof d === "string" ? d : d.showing;
+      $("sPatches").classList.toggle("on", S.showing !== "originals");
+      $("sOriginals").classList.toggle("on", S.showing === "originals");
+      $("showNote").textContent = S.showing === "originals"
+        ? "Original faces showing: use this for Twinmotion / Enscape. Patches are hidden, not lost."
+        : "Patches showing: use this for SketchUp exports.";
+      if (d && d.recreated) toast(`Rebuilt ${d.recreated} original face${d.recreated === 1 ? "" : "s"} for patch groups made before 0.1.3.`, false, 7000);
     },
     tab(name) {
       const bake = name === "bake";
@@ -198,6 +210,8 @@
     },
     done(r) {
       busy(false);
+      if (r.action === "remove") { toast(`Removed ${r.removed} patch group${r.removed === 1 ? "" : "s"}; original face${r.removed === 1 ? "" : "s"} restored.`); return; }
+      if (r.action === "apply") { App.showing("patches"); }
       if (r.action === "apply") toast(`Made ${r.patches} patches on ${r.faces} face${r.faces === 1 ? "" : "s"}.`);
       else toast(`${r.action === "rerandomize" ? "Re-randomized" : "Updated"} ${r.groups} group${r.groups === 1 ? "" : "s"} (seed ${r.seed}, ${r.patches} patches).`);
       if (r.check === false) toast("SketchUp placed the texture differently than expected. Please send a screenshot (see TESTING.md).", true, 12000);
@@ -233,6 +247,9 @@
   $("bApply").addEventListener("click", () => { busy(true); call("apply", payload()); });
   $("bUpdate").addEventListener("click", () => { busy(true); call("update", payload()); });
   $("bReroll").addEventListener("click", () => { busy(true); call("rerandomize"); });
+  $("bRemove").addEventListener("click", () => { busy(true); call("remove"); });
+  $("sPatches").addEventListener("click", () => call("toggle", "patches"));
+  $("sOriginals").addEventListener("click", () => call("toggle", "originals"));
   window.addEventListener("resize", debounce(showPreview, 100));
 
   if (SU) call("ready");

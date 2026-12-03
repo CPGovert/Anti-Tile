@@ -30,10 +30,35 @@ Needs SketchUp 2022 or newer (Windows or Mac).
 4. Adjust the settings while watching the preview (*Anti-Tile* vs *Plain repeat*),
    then click **Randomize patches**.
 
-Each face is replaced by a group named *Anti-Tile patches*. Inside it, the face
-is split into irregular patches, and each patch gets its own texture offset,
-rotation and slight scale change. The split lines are softened so they don't
-show. **One Ctrl+Z undoes the whole thing.**
+Each face gets a group named *Anti-Tile patches* on top of it. Inside it, the
+face is split into irregular patches, and each patch gets its own texture
+offset, rotation and slight scale change. The split lines are softened so they
+don't show. **One Ctrl+Z undoes the whole thing.**
+
+The original face is **kept, untouched**: it moves to the tag
+*Anti-Tile: Original*, which is hidden. The patches are on *Anti-Tile: Patches*.
+
+### Originals or patches (toggle)
+
+**Toggle Originals / Patches** (toolbar, Extensions > Anti-Tile, right-click,
+or *Model shows* at the top of the panel) switches every patch group in the
+model at once:
+
+| Show | Use for |
+|---|---|
+| **Patches** | SketchUp's own exports (zoomed-out views where the repeat shows) |
+| **Original faces** | Twinmotion and Enscape: they get the plain faces with the plain texture, so their own materials, tiling and grunge work as usual |
+
+Nothing is deleted either way. It's ordinary tag visibility, so you can also do
+it in the Tags panel, and **scenes remember it**: if you use scenes, update the
+scene after toggling (or the scene switches it back when you click its tab).
+
+To get rid of the patches for good, select the group and use **Remove Patches
+(restore original)**: the group is deleted and the face goes back to its own tag.
+
+Patch groups made with 0.1.2 or older replaced their face. The first toggle
+rebuilds a plain face for each of them (same outline and material, default
+texture position).
 
 To change it later, click the group once, then **Re-randomize / Edit**: change
 settings and **Apply to group**, or **Re-randomize** for a fresh seed. The
@@ -78,13 +103,16 @@ texture's own seams); Mirror only would show them as lines.
 
 - **Repainting a patch with the Paint Bucket resets that patch's random
   position.** To change the material, use Edit and pick the new material there.
-- Faces you select directly are replaced in place. For groups or components that
+- The patch group stays on the face's own tag, so hiding that tag (say *Site*)
+  still hides the patches.
+- For groups or components that
   have copies elsewhere, Anti-Tile asks first and then makes the selected ones
   unique, so the copies aren't changed.
 - It warns before making more than about 2,000 patches. Use a bigger patch size
   for very large areas.
-- The patches are ordinary faces with ordinary texture positions, so they export
-  to Enscape and Twinmotion like anything else.
+- The patches are ordinary faces with ordinary texture positions. Twinmotion
+  keeps the same material on them, but its own tiling would follow each patch's
+  random position, so show **Original faces** before going to Twinmotion.
 
 ## For development
 
