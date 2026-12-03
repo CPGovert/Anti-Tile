@@ -1,9 +1,8 @@
 # Anti-Tile - Mode 1: Patch Randomizer (the SketchUp side).
 #
-# A selected face is replaced by a group holding a copy of it. Split lines
-# are drawn with Entities#add_line so SketchUp itself cuts the copy into
-# patches; each patch then gets its own random texture position. The pure
-# geometry (where the lines go, what each patch's mapping is) is in logic/.
+# A selected face is replaced by a group of patch faces that exactly cover
+# it; each patch gets its own random texture position. The pure geometry
+# (cells, cutting them to the face, each patch's mapping) is in logic/.
 #
 # Everything the group needs to be rebuilt (outline, settings, material) is
 # stored on it, so Re-randomize and Edit work later, even after reopening the
@@ -129,40 +128,48 @@ module CGTools
       # ------------------------------------------------------------------
       # Building
 
-      # Copy of the face (outline + holes) in `ents`.
-      def self.add_face(ents, sp, loops3d)
-        pts = loops3d.map { |l| l.map { |p| sp.write(p) } }
-        if ents.respond_to?(:build) # SketchUp 2022+: fast, no merging
-          face = nil
-          ents.build { |b| face = b.add_face(pts[0], holes: pts[1..]) }
-          face
-        else
-          face = ents.add_face(pts[0])
-          pts[1..].each { |h| (f = ents.add_face(h)) && f.erase! }
-          face
-        end
+      # The face cut into pieces (pure logic, see logic/patches.rb).
+      def self.pieces_for(data, material, settings)
+        _, loops2d = frame_and_loops(data)
+        tw, th = tile_size(material)
+        Patches.build(loops2d, tw, th, settings)
       end
 
-      # Fill an (empty) patch group from its stored data. Returns the number
-      # of patches.
+      # Fill an (empty) patch group from its stored data: every patch is
+      # built as its own face (EntitiesBuilder - nothing relies on SketchUp
+      # splitting a face), then gets its own texture position. Returns the
+      # number of patches.
       def self.fill(group, data, material, settings)
         ents = group.entities
         sp = Space.new(model, ents)
-        frame, layout = layout_for(data, material, settings)
-        face = add_face(ents, sp, data["loops"])
-        raise UserError, "SketchUp couldn't rebuild the face (is it very small or degenerate?)" unless face
-        face.reverse! if Frame.dot(sp.read_vector(face.normal), data["normal"]) < 0
+        frame, loops2d = frame_and_loops(data)
+        layout, pieces = pieces_for(data, material, settings)
+        to3d = ->(ring) { ring.map { |p| sp.write(frame.to3d(p)) } }
+
+        made = []
+        failed = 0
+        ents.build do |b|
+          pieces.each do |pc|
+            begin
+              f = b.add_face(to3d.call(pc["outer"]), holes: pc["holes"].map(&to3d))
+              f ? made << [f, pc["key"]] : failed += 1
+            rescue ArgumentError => e
+              failed += 1
+              puts "Anti-Tile: SketchUp refused one patch (#{e.message})"
+            end
+          end
+        end
+        raise UserError, "SketchUp couldn't build the patches for this face." if made.empty?
+        puts "Anti-Tile: #{failed} of #{pieces.size} patches couldn't be built (tiny slivers?)" if failed > 0
+
+        flip = Frame.dot(sp.read_vector(made.first[0].normal), data["normal"]) < 0
         front, back = data["sides"]
         keep_f, keep_b = data["keep"].map { |n| n && model.materials[n] }
-        face.material = front ? material : keep_f
-        face.back_material = back ? material : keep_b
-
-        layout.segments.each { |a, b| ents.add_line(sp.write(frame.to3d(a)), sp.write(frame.to3d(b))) }
-
-        faces = ents.to_a.grep(Sketchup::Face)
         skipped = 0
-        faces.each_with_index do |f, i|
-          key = layout.patch_at(frame.to2d(interior_point(f, sp)))
+        made.each_with_index do |(f, key), i|
+          f.reverse! if flip
+          f.material = front ? material : keep_f
+          f.back_material = back ? material : keep_b
           map = layout.mapping(key)
           pairs = Layout.uv_pairs(map, layout.anchor(key), layout.patch_size)
           pts = pairs.flat_map { |p2, uv| [sp.write(frame.to3d(p2)), Geom::Point3d.new(uv[0], uv[1], 0)] }
@@ -176,38 +183,17 @@ module CGTools
           end
           check_mapping(f, sp, frame, map, layout.anchor(key), front) if i.zero?
         end
-        puts "Anti-Tile: #{skipped} of #{faces.size} patches kept the plain mapping" if skipped > 0
-        # Hide every edge except the face's own outline - including any split
-        # line SketchUp didn't fully cut.
-        _, loops2d = frame_and_loops(data)
-        tol = [layout.snap, 0.01].max
+        puts "Anti-Tile: #{skipped} of #{made.size} patches kept the plain mapping" if skipped > 0
+
+        # Hide every edge except the face's own outline.
+        tol = [[0.005, layout.patch_size * 1e-4].min * 2, 1e-4].max
         ents.to_a.grep(Sketchup::Edge).each do |e|
           mid = frame.to2d((0..2).map { |k| (sp.read(e.start.position)[k] + sp.read(e.end.position)[k]) / 2.0 })
           next if Geom2D.on_boundary?(mid, loops2d, tol)
           e.soft = true
           e.smooth = true
         end
-        faces.size
-      end
-
-      # A point well inside a face: centre of its largest triangle.
-      def self.interior_point(face, sp)
-        mesh = face.mesh(0)
-        best = nil
-        best_area = -1.0
-        (1..mesh.count_polygons).each do |i|
-          tri = mesh.polygon_points_at(i).map { |p| sp.read(p) }
-          next if tri.size < 3
-          u = (0..2).map { |k| tri[1][k] - tri[0][k] }
-          v = (0..2).map { |k| tri[2][k] - tri[0][k] }
-          c = Frame.cross(u, v)
-          area = Math.sqrt(Frame.dot(c, c))
-          if area > best_area
-            best_area = area
-            best = (0..2).map { |k| (tri[0][k] + tri[1][k] + tri[2][k]) / 3.0 }
-          end
-        end
-        best || sp.read(face.vertices.first.position)
+        made.size
       end
 
       # Read the mapping back from SketchUp and compare. The docs don't

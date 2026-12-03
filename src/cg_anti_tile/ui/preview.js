@@ -1,7 +1,8 @@
 /* Anti-Tile preview: draws a face's patches with the real texture, the same
    way SketchUp will map it. Data comes from Ruby (main.rb preview_data):
      loops   [[[x, y], ...], ...]  face outline + holes, in inches on the face plane
-     patches [{ poly: [[x, y], ...], map: [a, b, c, d, e, f] }]  u = a*x + b*y + e, v = c*x + d*y + f
+     patches [{ poly: [[x, y], ...], holes: [...], map: [a, b, c, d, e, f] }]  exact patch shapes;
+             u = a*x + b*y + e, v = c*x + d*y + f
      tile    [w, h]  texture size in inches (1.0 in u/v = one repeat)  */
 (function () {
   "use strict";
@@ -60,8 +61,8 @@
       } else {
         data.patches.forEach((pt) => {
           ctx.save();
-          pathLoops(ctx, [pt.poly]);
-          ctx.clip();
+          pathLoops(ctx, [pt.poly].concat(pt.holes || []));
+          ctx.clip("evenodd");
           fillWith(pt.map);
           ctx.restore();
         });
@@ -73,7 +74,7 @@
     if (opts.edges && !opts.before && data.patches) {
       ctx.lineWidth = 1.2 * dpr / k;
       ctx.strokeStyle = "rgba(255,255,255,.55)";
-      data.patches.forEach((pt) => { pathLoops(ctx, [pt.poly]); ctx.stroke(); });
+      data.patches.forEach((pt) => { pathLoops(ctx, [pt.poly].concat(pt.holes || [])); ctx.stroke(); });
     }
     ctx.restore();
     ctx.lineWidth = 2 * dpr / k;

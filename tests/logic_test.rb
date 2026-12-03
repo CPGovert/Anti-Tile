@@ -1,7 +1,7 @@
 # Pure-logic tests (no SketchUp): ruby tests/logic_test.rb
 require "minitest/autorun"
 LOGIC = File.expand_path("../src/cg_anti_tile/logic", __dir__)
-%w[rng geom2d frame settings layout].each { |f| require File.join(LOGIC, f) }
+%w[rng geom2d frame settings layout patches].each { |f| require File.join(LOGIC, f) }
 
 AT = CGTools::AntiTile
 
@@ -15,6 +15,36 @@ module Fixtures
 
   def settings(over = {}) AT::Settings.patch(over) end
   def random_layout(over = {}, loops = SLAB) AT::Layout.build(loops, TILE, TILE, settings({ "patch_tiles" => 2.5 }.merge(over))) end
+  def cut(over = {}, loops = SLAB) AT::Patches.build(loops, TILE, TILE, settings({ "patch_tiles" => 2.5 }.merge(over))) end
+
+  def piece_loops(pc) [pc["outer"]] + pc["holes"] end
+
+  # Every point of the face is in exactly one piece; points outside or in a
+  # hole are in none.
+  def assert_covers_exactly(pieces, loops, n = 400)
+    xmin, ymin, xmax, ymax = AT::Geom2D.bounds(loops)
+    n.times do |k|
+      p = [xmin + (xmax - xmin) * AT::Rng.float(77, k, 0), ymin + (ymax - ymin) * AT::Rng.float(77, k, 1)]
+      want = AT::Geom2D.inside_face?(p, loops) ? 1 : 0
+      got = pieces.count { |pc| AT::Geom2D.inside_face?(p, piece_loops(pc)) }
+      assert_equal want, got, "point #{p.map { |c| c.round(2) }}"
+    end
+    area = pieces.sum { |pc| AT::Patches.piece_area(pc) }
+    assert_in_delta AT::Geom2D.face_area(loops), area, 1e-3
+  end
+
+  # Inside edges are shared by exactly two pieces (opposite directions, same
+  # welded corners) - what lets SketchUp join them into one soft edge.
+  def assert_shared_edges(pieces, loops)
+    dir = Hash.new(0)
+    pieces.each { |pc| piece_loops(pc).each { |r| r.each_with_index { |a, i| dir[[a, r[(i + 1) % r.size]]] += 1 } } }
+    dir.each do |(a, b), count|
+      assert_equal 1, count, "edge used twice in the same direction"
+      next if dir.key?([b, a])
+      m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
+      assert AT::Geom2D.on_boundary?(m, loops, 1e-6), "unshared edge #{a.inspect}-#{b.inspect} not on the outline"
+    end
+  end
 end
 
 class RngTest < Minitest::Test
@@ -117,69 +147,71 @@ class RandomLayoutTest < Minitest::Test
   include Fixtures
 
   def test_same_seed_same_result
-    assert_equal random_layout.segments, random_layout.segments
-    refute_equal random_layout.segments, random_layout("seed" => 2).segments
+    assert_equal cut[1], cut[1]
+    refute_equal cut[1], cut("seed" => 2)[1]
   end
 
-  def test_cells_tile_the_plane
-    l = random_layout
-    total = 0.0
-    l.each_cell { |_, _, poly| total += AT::Geom2D.signed_area(poly).abs }
-    ir, jr = l.cell_range
-    s = l.patch_size
-    # interior cells fill the plane: average area ~ s^2
-    assert_in_delta s * s, total / (ir.size * jr.size), s * s * 0.15
+  def test_pieces_cover_the_face_exactly
+    [SLAB, ELL].each do |loops|
+      [1, 2, 3].each do |seed|
+        _, pieces = cut({ "seed" => seed }, loops)
+        assert_covers_exactly(pieces, loops)
+        assert_shared_edges(pieces, loops)
+      end
+    end
+  end
+
+  def test_hole_inside_one_cell_becomes_a_hole
+    small_hole = [[[0, 0], [2000, 0], [2000, 2000], [0, 2000]], [[1000, 1000], [1000, 1010], [1010, 1010], [1010, 1000]]]
+    _, pieces = cut({ "patch_tiles" => 4 }, small_hole)
+    holed = pieces.select { |pc| pc["holes"].any? }
+    assert_equal 1, holed.size
+    assert_covers_exactly(pieces, small_hole)
+  end
+
+  def test_face_edge_exactly_on_a_cell_edge_is_retried
+    layout = random_layout
+    _, cell = layout.cells.find { |_, poly| poly.size >= 5 }
+    face = [cell]
+    _, pieces = AT::Patches.build(face, TILE, TILE, settings("patch_tiles" => 2.5))
+    assert_covers_exactly(pieces, face, 200)
   end
 
   def test_each_cell_contains_its_seed_and_patch_at_agrees
     l = random_layout
-    l.each_cell do |i, j, poly|
+    l.cells.each do |(i, j), poly|
       p = l.seed_point(i, j)
-      assert AT::Geom2D.inside_face?(p, [poly.map { |v| v[0, 2] }])
+      assert AT::Geom2D.inside_face?(p, [poly])
       assert_equal [i, j], l.patch_at(p)
     end
   end
 
-  def test_segments_stay_on_the_face_and_out_of_holes
-    segs = random_layout.segments
-    assert segs.size > 20
-    segs.each do |a, b|
-      m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
-      assert AT::Geom2D.inside_face?(m, SLAB), "segment midpoint #{m} off the face"
-      assert AT::Geom2D.dist(a, b) >= 0.05
-    end
-  end
-
-  # Points just either side of a split line belong to different patches.
-  def test_segments_separate_patches
-    l = random_layout
-    l.segments.first(40).each do |a, b|
-      m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
-      len = AT::Geom2D.dist(a, b)
-      nx = -(b[1] - a[1]) / len
-      ny = (b[0] - a[0]) / len
-      refute_equal l.patch_at([m[0] + nx * 0.5, m[1] + ny * 0.5]), l.patch_at([m[0] - nx * 0.5, m[1] - ny * 0.5])
-    end
-  end
-
   def test_not_a_regular_grid
-    angles = random_layout({}, [[[0, 0], [2000, 0], [2000, 2000], [0, 2000]]]).segments.map do |a, b|
-      (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math::PI) % 90
+    sq = [[[0, 0], [2000, 0], [2000, 2000], [0, 2000]]]
+    _, pieces = cut({}, sq)
+    angles = []
+    pieces.each do |pc|
+      r = pc["outer"]
+      r.each_with_index do |a, i|
+        b = r[(i + 1) % r.size]
+        next if AT::Geom2D.on_boundary?([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], sq, 1e-6)
+        angles << (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math::PI) % 90
+      end
     end
     near_axis = angles.count { |t| t < 5 || t > 85 }
     assert near_axis < angles.size * 0.25, "#{near_axis}/#{angles.size} edges run along the axes"
   end
 
   def test_estimate_is_close
-    l = random_layout({}, [[[0, 0], [2000, 0], [2000, 2000], [0, 2000]]])
-    actual = l.patches.size
-    assert_in_delta actual, l.estimate, actual * 0.3
+    sq = [[[0, 0], [2000, 0], [2000, 2000], [0, 2000]]]
+    l, pieces = cut({}, sq)
+    assert_in_delta pieces.size, l.estimate, pieces.size * 0.3
   end
 
   def test_mapping_ranges
     l = random_layout("rotation" => 30, "scale" => 10, "offset" => 50)
-    l.patches.each do |pt|
-      a, b, c, d, = pt["map"]
+    l.cells.each do |key, _|
+      a, b, c, d, = l.mapping(key)
       scale = 1.0 / (Math.hypot(a, c) * TILE)
       rot = Math.atan2(c, a) * 180 / Math::PI
       assert scale.between?(0.9 - 1e-9, 1.1 + 1e-9), scale.to_s
@@ -190,8 +222,8 @@ class RandomLayoutTest < Minitest::Test
 
   def test_zero_randomness_matches_plain_tiling
     l = random_layout("rotation" => 0, "scale" => 0, "offset" => 0)
-    l.patches.each do |pt|
-      u, v = AT::Layout.uv_at(pt["map"], [250, 400])
+    l.cells.each do |key, _|
+      u, v = AT::Layout.uv_at(l.mapping(key), [250, 400])
       assert_in_delta 250 / TILE, u, 1e-9
       assert_in_delta 400 / TILE, v, 1e-9
     end
@@ -199,14 +231,14 @@ class RandomLayoutTest < Minitest::Test
 
   def test_uv_pairs_reproduce_mapping
     l = random_layout
-    pt = l.patches[5]
-    pairs = AT::Layout.uv_pairs(pt["map"], l.anchor(pt["key"]), l.patch_size)
+    key, = l.cells[5]
+    map = l.mapping(key)
+    pairs = AT::Layout.uv_pairs(map, l.anchor(key), l.patch_size)
     assert_equal 3, pairs.size
-    pairs.each { |p, uv| assert_equal AT::Layout.uv_at(pt["map"], p), uv }
-    # one tile along the texture's own axis = 1.0 in u
+    pairs.each { |p, uv| assert_equal AT::Layout.uv_at(map, p), uv }
     flat = random_layout("rotation" => 0, "scale" => 0)
-    a, = flat.patches.first["map"]
-    assert_in_delta 1.0, a * TILE, 1e-12
+    a, = flat.mapping(flat.cells.first[0])
+    assert_in_delta 1.0, a * TILE, 1e-12, "one tile along the texture axis = 1.0 in u"
   end
 end
 
@@ -214,43 +246,46 @@ class MirrorLayoutTest < Minitest::Test
   include Fixtures
 
   def mirror(over = {}) random_layout({ "mode" => "mirror", "patch_tiles" => 2 }.merge(over)) end
+  def mirror_cut(over = {}, loops = SLAB) cut({ "mode" => "mirror", "patch_tiles" => 2 }.merge(over), loops) end
 
-  def test_lines_fall_on_tile_edges
-    segs = mirror.segments
-    refute_empty segs
-    segs.each do |a, b|
-      if (a[0] - b[0]).abs < 1e-9
-        assert_in_delta 0, (a[0] / TILE) - (a[0] / TILE).round, 1e-9
-      else
-        assert_in_delta 0, (a[1] / TILE) - (a[1] / TILE).round, 1e-9
-      end
+  def test_pieces_cover_the_face_exactly
+    [SLAB, ELL].each do |loops|
+      _, pieces = mirror_cut({}, loops)
+      assert_covers_exactly(pieces, loops)
+      assert_shared_edges(pieces, loops)
     end
   end
 
-  # Seamless check: on every split line both neighbours sample the texture
-  # at the same spot (modulo whole repeats).
-  def test_continuous_across_every_split
-    l = mirror("seed" => 7)
+  # Seamless check: along every inside edge both neighbours sample the
+  # texture at the same spot (modulo whole repeats).
+  def test_continuous_across_every_inside_edge
+    l, pieces = mirror_cut("seed" => 7)
     frac = ->(t) { t - t.floor }
-    l.segments.each do |a, b|
-      [0.2, 0.5, 0.8].each do |t|
-        p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    checked = 0
+    pieces.each do |pc|
+      r = pc["outer"]
+      r.each_with_index do |a, i|
+        b = r[(i + 1) % r.size]
+        mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
+        next if AT::Geom2D.on_boundary?(mid, SLAB, 1e-6)
         vertical = (a[0] - b[0]).abs < 1e-9
-        p1 = vertical ? [p[0] - 0.01, p[1]] : [p[0], p[1] - 0.01]
-        p2 = vertical ? [p[0] + 0.01, p[1]] : [p[0], p[1] + 0.01]
-        k1 = l.patch_at(p1)
-        k2 = l.patch_at(p2)
+        assert(vertical || (a[1] - b[1]).abs < 1e-9, "mirror edges run along the tile lines")
+        k1 = l.patch_at(vertical ? [mid[0] - 0.01, mid[1]] : [mid[0], mid[1] - 0.01])
+        k2 = l.patch_at(vertical ? [mid[0] + 0.01, mid[1]] : [mid[0], mid[1] + 0.01])
         refute_equal k1, k2
-        u1, v1 = AT::Layout.uv_at(l.mapping(k1), p)
-        u2, v2 = AT::Layout.uv_at(l.mapping(k2), p)
+        u1, v1 = AT::Layout.uv_at(l.mapping(k1), mid)
+        u2, v2 = AT::Layout.uv_at(l.mapping(k2), mid)
         assert_in_delta 0, [frac.(u1 - u2), 1 - frac.(u1 - u2)].min, 1e-6
         assert_in_delta 0, [frac.(v1 - v2), 1 - frac.(v1 - v2)].min, 1e-6
+        checked += 1
       end
     end
+    assert checked > 5
   end
 
   def test_actually_mirrors_something
-    maps = mirror.patches.map { |p| p["map"] }.uniq
+    l = mirror
+    maps = l.cells.map { |k, _| l.mapping(k) }.uniq
     assert maps.size >= 3, maps.inspect
     assert maps.any? { |m| m[0] < 0 } && maps.any? { |m| m[3] < 0 }
   end

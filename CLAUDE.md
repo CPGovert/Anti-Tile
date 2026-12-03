@@ -105,8 +105,12 @@ root. Extension Manager → Install Extension installs it.
 - `position_material` with 3 pairs (6 points) is used for affine maps (incl.
   mirror). The docs allow 6 points but don't promise mirroring:
   `PatchMode.check_mapping` reads UVs back with UVHelper and warns if they differ.
-- Split lines use native `add_line` (SketchUp splits); a missed split just merges
-  two patches. Patches are identified afterwards by nearest Voronoi seed.
+- **Don't rely on `add_line` to split faces.** v0.1.0 drew split lines on a face
+  copy; in real SketchUp only ~30% of the cuts happened and the lines stayed
+  visible. Since v0.1.1 `logic/patches.rb` cuts every cell to the face exactly
+  (holes, concave), welds shared corners, checks the areas add up (nudging the
+  layout and retrying if a cell edge lies on a face edge), and the faces are
+  built with `Entities#build`. Inside edges are shared, so soft/smooth hides them.
 - ruby.sketchup.com is on the environment's allowed hosts: check API names there.
 - Template bug noticed: `new_extension.py` also rewrites CLAUDE.md's "has it been
   renamed?" sentence, so it names the new file. Fix in the template.

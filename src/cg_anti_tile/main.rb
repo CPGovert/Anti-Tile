@@ -13,12 +13,12 @@ require 'json'
 
 module CGTools
   module AntiTile
-    VERSION = "0.1.0".freeze     # keep in step with ext.version and ui/app.js
+    VERSION = "0.1.1".freeze     # keep in step with ext.version and ui/app.js
     DICT    = "CGAntiTile".freeze # attribute dictionary on groups / materials
     TITLE   = "Anti-Tile".freeze
     MIN_SU  = 22                  # SketchUp 2022: Entities#build
 
-    %w[logic/rng logic/geom2d logic/frame logic/settings logic/layout patch_mode].each do |f|
+    %w[logic/rng logic/geom2d logic/frame logic/settings logic/layout logic/patches patch_mode].each do |f|
       require File.join(PLUGIN_DIR, f)
     end
 
@@ -121,13 +121,19 @@ module CGTools
         datas = [{ "loops" => [[[0, 0, 0], [10 * tw, 0, 0], [10 * tw, 7 * th, 0], [0, 7 * th, 0]]], "normal" => [0, 0, 1] }]
       end
       main = datas.max_by { |d| Geom2D.face_area(PatchMode.frame_and_loops(d)[1]) }
-      _, layout = PatchMode.layout_for(main, m, settings)
-      total = datas.sum { |d| PatchMode.estimate(d, m, settings) }
+      _, rough = PatchMode.layout_for(main, m, settings)
+      patches = nil
+      count = rough.estimate
+      if count <= PREVIEW_LIMIT
+        layout, pieces = PatchMode.pieces_for(main, m, settings)
+        patches = pieces.map { |pc| { "poly" => pc["outer"], "holes" => pc["holes"], "map" => layout.mapping(pc["key"]) } }
+        count = pieces.size
+      end
+      total = datas.sum { |d| d.equal?(main) ? count : PatchMode.estimate(d, m, settings) }
       {
-        "source" => source, "loops" => layout.loops, "tile" => [tw, th],
-        "patches" => layout.estimate <= PREVIEW_LIMIT ? layout.patches : nil,
-        "estimate" => layout.estimate, "total" => total, "count" => datas.size,
-        "patch_size" => layout.patch_size, "patch_text" => Sketchup.format_length(layout.patch_size),
+        "source" => source, "loops" => rough.loops, "tile" => [tw, th],
+        "patches" => patches, "estimate" => count, "total" => total, "count" => datas.size,
+        "patch_size" => rough.patch_size, "patch_text" => Sketchup.format_length(rough.patch_size),
         "warn" => total > PatchMode::WARN_PATCHES,
       }
     end

@@ -18,14 +18,15 @@ os.makedirs(shots, exist_ok=True)
 # Real layouts from the Ruby logic: an L-shaped slab with a hole.
 RUBY = r'''
 require "json"
-%w[rng geom2d frame settings layout].each { |f| require File.join(ARGV[0], f) }
+%w[rng geom2d frame settings layout patches].each { |f| require File.join(ARGV[0], f) }
 AT = CGTools::AntiTile
 t = 39.37
 loops = [[[0, 0], [1100, 0], [1100, 700], [550, 700], [550, 420], [0, 420]], [[180, 120], [180, 260], [380, 260], [380, 120]]]
 out = %w[random mirror].to_h do |mode|
-  l = AT::Layout.build(loops, t, t, AT::Settings.patch("mode" => mode, "patch_tiles" => 3, "seed" => 4))
-  [mode, { "source" => "faces", "loops" => loops, "tile" => [t, t], "patches" => l.patches, "estimate" => l.estimate,
-           "total" => l.estimate, "count" => 1, "patch_size" => l.patch_size, "patch_text" => "9' 10 1/8\"", "warn" => false }]
+  l, pieces = AT::Patches.build(loops, t, t, AT::Settings.patch("mode" => mode, "patch_tiles" => 3, "seed" => 4))
+  patches = pieces.map { |pc| { "poly" => pc["outer"], "holes" => pc["holes"], "map" => l.mapping(pc["key"]) } }
+  [mode, { "source" => "faces", "loops" => loops, "tile" => [t, t], "patches" => patches, "estimate" => patches.size,
+           "total" => patches.size, "count" => 1, "patch_size" => l.patch_size, "patch_text" => "9' 10 1/8\"", "warn" => false }]
 end
 puts JSON.generate(out)
 '''

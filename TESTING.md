@@ -12,7 +12,7 @@ texture whose size is about 1 m (3' 3 3/8").
 ## Phase 1: Patch Randomizer
 
 ### 0. Install
-- [ ] Extension Manager > Install Extension > `cg_anti_tile-0.1.0.rbz`, then **restart SketchUp**.
+- [ ] Extension Manager > Install Extension > `cg_anti_tile-0.1.1.rbz`, then **restart SketchUp**.
 - [ ] An **Anti-Tile** toolbar shows three buttons: Patch Randomize, Bake, Re-randomize / Edit. Icons look right on your screen.
 - [ ] **Extensions > Anti-Tile** has the same three items plus *Re-randomize Selected Patch Groups*.
 
@@ -24,8 +24,10 @@ the docs.
 - [ ] If a red message says *"SketchUp placed the texture differently than expected"*, send a screenshot plus the Ruby Console text.
 
 ### 2. Simple face
-- [ ] Default settings. The panel's preview should look like the result in the model.
-- [ ] The patch edges are hidden in the viewport; the outline stays visible.
+- [ ] Default settings. The panel's preview should look like the result in the model, and the
+      patch count in the message at the bottom of the panel ("Made … patches") should match the panel's "≈ … patches".
+- [ ] Patches cover the **whole** face, edge to edge (v0.1.0 stopped partway).
+- [ ] The patch edges are hidden in the viewport, with the group selected and not selected; the outline stays visible.
 - [ ] Turn on **View > Hidden Geometry**: the patch lines appear as soft dashed lines.
 - [ ] The result is one group named *Anti-Tile patches*, on the same tag as the original face.
 - [ ] **Ctrl+Z once** puts the original face back, exactly as it was.

@@ -223,7 +223,7 @@ end
 # ----------------------------------------------------------------------------
 # Faces, edges, materials - enough for Anti-Tile's patch mode. Faces are
 # stored as loops of points; add_line records lines but does NOT split faces
-# (the split itself is SketchUp's job and has to be checked in SketchUp).
+# (splitting is SketchUp's job and has to be checked in SketchUp).
 
 require "tmpdir"
 

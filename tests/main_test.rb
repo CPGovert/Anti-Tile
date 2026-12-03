@@ -26,6 +26,7 @@ class PatchModeTest < Minitest::Test
   end
 
   def ops; @model.operations.map(&:first) end
+  def shapes(g) g.entities.grep(Sketchup::Face).map { |f| f.outer_loop.vertices.map { |v| v.position.to_a } } end
   def settings(over = {}) EXT::Settings.patch({ "patch_tiles" => 2 }.merge(over)) end
 
   def test_versions_match
@@ -48,20 +49,29 @@ class PatchModeTest < Minitest::Test
     stored = JSON.parse(g.get_attribute(EXT::DICT, "settings"))
     assert_equal settings, stored
 
-    f = g.entities.grep(Sketchup::Face).first
-    assert_equal @gravel, f.material, "front painted (face points up)"
-    assert_nil f.back_material
-    frame, layout = PM.layout_for(JSON.parse(g.get_attribute(EXT::DICT, "data")), @gravel, settings)
-    assert_equal layout.segments.size, g.entities.lines.size, "every split line drawn"
-    g.entities.lines.each { |a, _| assert_in_delta 0, a.z, 1e-9 }
-    assert f.positioned[true], "texture positioned"
-    split = g.entities.grep(Sketchup::Edge)
-    assert split.all?(&:soft) && split.all?(&:smooth), "split lines hidden"
-    assert f.edges.none?(&:soft), "outline stays visible"
+    faces = g.entities.grep(Sketchup::Face)
+    _, pieces = PM.pieces_for(JSON.parse(g.get_attribute(EXT::DICT, "data")), @gravel, settings)
+    assert_equal pieces.size, faces.size, "one face per patch"
+    assert_equal faces.size, r["patches"]
+    assert_equal faces.size, g.get_attribute(EXT::DICT, "patches")
+    assert faces.size > 10
+    assert_empty g.entities.lines, "no split lines drawn - faces are built directly"
+    faces.each do |f|
+      assert_equal @gravel, f.material, "front painted (face points up)"
+      assert_nil f.back_material
+      assert f.positioned[true], "texture positioned"
+      f.outer_loop.vertices.each { |v| assert_in_delta 0, v.position.z, 1e-9 }
+      assert f.normal.z > 0
+    end
+    edges = faces.flat_map(&:edges)
+    on_side = ->(x, y) { x.abs < 1e-6 || (x - 480).abs < 1e-6 || y.abs < 1e-6 || (y - 360).abs < 1e-6 }
+    outline = edges.select { |e| on_side.((e.start_pt.x + e.end_pt.x) / 2, (e.start_pt.y + e.end_pt.y) / 2) }
+    refute_empty outline
+    assert outline.none?(&:soft), "outline stays visible"
+    assert (edges - outline).all? { |e| e.soft && e.smooth }, "patch edges hidden"
     assert_equal true, r["check"], "UVs read back as intended"
     assert_equal [g], @model.selection.to_a
     assert @model.active_view.invalidated
-    assert frame
   end
 
   def test_face_with_hole_keeps_the_hole
@@ -71,13 +81,15 @@ class PatchModeTest < Minitest::Test
     g = @model.entities.grep(Sketchup::Group).first
     data = JSON.parse(g.get_attribute(EXT::DICT, "data"))
     assert_equal 2, data["loops"].size
-    f = g.entities.grep(Sketchup::Face).first
-    assert_equal 2, f.loops.size
-    _, layout = PM.layout_for(data, @gravel, settings)
-    layout.segments.each do |a, b|
-      m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-      refute(m[0] > 100 && m[0] < 200 && m[1] > 100 && m[1] < 160, "split line inside the hole")
+    g.entities.grep(Sketchup::Face).each do |f|
+      f.loops.flat_map(&:vertices).each do |v|
+        p = v.position
+        refute(p.x > 100 + 1e-6 && p.x < 200 - 1e-6 && p.y > 100 + 1e-6 && p.y < 160 - 1e-6, "patch corner inside the hole")
+      end
     end
+    _, pieces = PM.pieces_for(data, @gravel, settings)
+    area = pieces.sum { |pc| EXT::Patches.piece_area(pc) }
+    assert_in_delta 480 * 360 - 100 * 60, area, 1e-3, "patches cover the face minus the hole"
   end
 
   def test_upside_down_unpainted_face_gets_the_back
@@ -87,22 +99,23 @@ class PatchModeTest < Minitest::Test
     assert f.normal.z < 0
     @model.selection.add(f)
     PM.apply("Gravel", settings)
-    nf = @model.entities.grep(Sketchup::Group).first.entities.grep(Sketchup::Face).first
-    assert_equal @gravel, nf.back_material
-    assert_equal "Plain", nf.material.name, "other side keeps its material"
-    assert nf.normal.z < 0, "orientation kept"
+    @model.entities.grep(Sketchup::Group).first.entities.grep(Sketchup::Face).each do |nf|
+      assert_equal @gravel, nf.back_material
+      assert_equal "Plain", nf.material.name, "other side keeps its material"
+      assert nf.normal.z < 0, "orientation kept"
+    end
   end
 
   def test_same_seed_same_result
     a = rect(@model.entities, 0, 0, 480, 360)
     @model.selection.add(a)
     PM.apply("Gravel", settings("seed" => 5))
-    first = @model.entities.grep(Sketchup::Group).first.entities.lines.map { |p, q| [p.to_a, q.to_a] }
+    first = shapes(@model.entities.grep(Sketchup::Group).first)
     Sketchup.reset_model!
     setup
     @model.selection.add(rect(@model.entities, 0, 0, 480, 360))
     PM.apply("Gravel", settings("seed" => 5))
-    assert_equal first, @model.entities.grep(Sketchup::Group).first.entities.lines.map { |p, q| [p.to_a, q.to_a] }
+    assert_equal first, shapes(@model.entities.grep(Sketchup::Group).first)
   end
 
   def test_component_with_copies_is_made_unique_after_asking
@@ -186,13 +199,13 @@ class PatchModeTest < Minitest::Test
     @model.selection.add(rect(@model.entities, 0, 0, 480, 360))
     PM.apply("Gravel", settings("seed" => 3))
     g = @model.entities.grep(Sketchup::Group).first
-    before = g.entities.lines.dup
+    before = shapes(g)
     r = PM.rebuild([g], new_seed: true)
     seed = JSON.parse(g.get_attribute(EXT::DICT, "settings"))["seed"]
     refute_equal 3, seed
     assert_equal seed, r["seed"]
-    refute_equal before.map { |a, b| [a.to_a, b.to_a] }, g.entities.lines.map { |a, b| [a.to_a, b.to_a] }
-    assert_equal 1, g.entities.grep(Sketchup::Face).size
+    refute_equal before, shapes(g)
+    assert_equal r["patches"], g.entities.grep(Sketchup::Face).size
 
     PM.rebuild([g], settings: settings("mode" => "mirror", "seed" => 9))
     s = JSON.parse(g.get_attribute(EXT::DICT, "settings"))

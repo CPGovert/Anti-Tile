@@ -1,11 +1,15 @@
 # Anti-Tile - patch layouts (pure Ruby, no SketchUp).
 #
-#   layout = Layout.build(loops2d, tile_w, tile_h, settings)
-#   layout.segments        -> split lines, already clipped to the face (holes too)
-#   layout.patch_at(p)     -> key of the patch containing point p
+#   layout = Layout.build(loops2d, tile_w, tile_h, settings, nudge: 0)
+#   layout.cells           -> [[key, convex CCW polygon], ...] covering the face
+#   layout.patch_at(p)     -> key of the cell containing point p
 #   layout.mapping(key)    -> [a, b, c, d, e, f]: u = a*x + b*y + e, v = c*x + d*y + f
-#   layout.patches         -> [{ key, poly, map }] for the panel preview
+#   layout.anchor(key)     -> a point to pin the mapping at (cell centre)
 #   layout.estimate        -> rough patch count, for the "this is a lot" warning
+#
+# The cells are cut to the face's exact shape by Patches (patches.rb).
+# `nudge` shifts the whole layout very slightly, deterministically; Patches
+# uses it when a cell edge happens to lie exactly on a face edge.
 #
 # UV units: 1.0 = one repeat of the texture (tile_w / tile_h are the material's
 # real-world texture size in model inches).
@@ -15,28 +19,33 @@ require_relative "geom2d"
 module CGTools
   module AntiTile
     module Layout
-      def self.build(loops, tile_w, tile_h, settings)
+      def self.build(loops, tile_w, tile_h, settings, nudge: 0)
         cls = settings["mode"] == "mirror" ? MirrorLayout : RandomLayout
-        cls.new(loops, tile_w.to_f, tile_h.to_f, settings)
+        cls.new(loops, tile_w.to_f, tile_h.to_f, settings, nudge)
       end
 
       class Base
-        attr_reader :loops, :tile_w, :tile_h, :settings, :seed
+        attr_reader :loops, :tile_w, :tile_h, :settings, :seed, :bounds
 
-        def initialize(loops, tile_w, tile_h, settings)
+        def initialize(loops, tile_w, tile_h, settings, nudge)
           raise ArgumentError, "texture size must be positive" unless tile_w > 0 && tile_h > 0
-          @loops, @tile_w, @tile_h, @settings = loops, tile_w, tile_h, settings
+          @loops, @tile_w, @tile_h, @settings, @nudge = loops, tile_w, tile_h, settings, nudge.to_i
           @seed = settings["seed"].to_i
           @bounds = Geom2D.bounds(loops)
         end
 
+        def patch_size; @settings["patch_tiles"] * [@tile_w, @tile_h].max end
         def area; Geom2D.face_area(@loops) end
 
-        # Tolerances: SketchUp merges points closer than 0.001"; stay well clear.
-        def snap; [0.05, patch_size * 0.01].min end
-        def min_len; snap end
+        # Small, deterministic shift (fraction of `unit`) for retry number n.
+        def nudge(unit, axis) @nudge.zero? ? 0.0 : (Rng.float(@seed, @nudge, axis, 103) - 0.5) * 0.002 * unit end
 
-        def clip(a, b) Geom2D.clip_segment(a, b, @loops, snap: snap, min_len: min_len) end
+        def overlaps_face?(poly)
+          xmin, ymin, xmax, ymax = @bounds
+          xs = poly.map(&:first)
+          ys = poly.map(&:last)
+          xs.max >= xmin && xs.min <= xmax && ys.max >= ymin && ys.min <= ymax
+        end
       end
 
       # Voronoi cells around jittered grid points: irregular, no straight runs.
@@ -44,13 +53,11 @@ module CGTools
         JITTER = 0.9
         REACH = 3 # neighbours that can share an edge with a cell (see #cell)
 
-        def patch_size; @settings["patch_tiles"] * [@tile_w, @tile_h].max end
-
         def initialize(*a)
           super
           s = patch_size
-          @ox = Rng.float(@seed, 0, 0, 101) * s
-          @oy = Rng.float(@seed, 0, 0, 102) * s
+          @ox = Rng.float(@seed, 0, 0, 101) * s + nudge(s, 0)
+          @oy = Rng.float(@seed, 0, 0, 102) * s + nudge(s, 1)
         end
 
         def seed_point(i, j)
@@ -80,30 +87,22 @@ module CGTools
               poly = Geom2D.clip_half_plane(poly, nx, ny, nx * px + ny * py + (nx * nx + ny * ny) / 2.0, [i + di, j + dj])
             end
           end
-          poly
+          poly.map { |v| [v[0], v[1]] }
         end
 
-        def cell_range
+        # Seeds whose cell can reach the face: a cell lies within 1.42 sizes
+        # of its seed, and a seed sits up to 1 size from its grid square's
+        # corner, so 3 grid squares of margin is always enough.
+        def cells
           s = patch_size
           xmin, ymin, xmax, ymax = @bounds
-          i0, j0 = grid_index([xmin - 1.5 * s, ymin - 1.5 * s])
-          i1, j1 = grid_index([xmax + 1.5 * s, ymax + 1.5 * s])
-          [i0..i1, j0..j1]
-        end
-
-        def each_cell
-          ir, jr = cell_range
-          ir.each { |i| jr.each { |j| yield i, j, cell(i, j) } }
-        end
-
-        def segments
+          i0, j0 = grid_index([xmin - 3 * s, ymin - 3 * s])
+          i1, j1 = grid_index([xmax + 3 * s, ymax + 3 * s])
           out = []
-          each_cell do |i, j, poly|
-            poly.each_with_index do |v, k|
-              tag = v[2]
-              next unless tag && (tag <=> [i, j]) > 0 # each shared edge once
-              w = poly[(k + 1) % poly.size]
-              out.concat(clip([v[0], v[1]], [w[0], w[1]]))
+          (i0..i1).each do |i|
+            (j0..j1).each do |j|
+              poly = cell(i, j)
+              out << [[i, j], poly] if overlaps_face?(poly)
             end
           end
           out
@@ -143,18 +142,6 @@ module CGTools
 
         def anchor(key) seed_point(*key) end
 
-        def patches
-          xmin, ymin, xmax, ymax = @bounds
-          out = []
-          each_cell do |i, j, poly|
-            xs = poly.map(&:first)
-            ys = poly.map { |v| v[1] }
-            next if xs.max < xmin || xs.min > xmax || ys.max < ymin || ys.min > ymax
-            out << { "key" => [i, j], "poly" => poly.map { |v| [v[0], v[1]] }, "map" => mapping([i, j]) }
-          end
-          out
-        end
-
         def estimate
           s = patch_size
           (area / (s * s) + Geom2D.perimeter(@loops) / (2.0 * s) + 1).round
@@ -165,19 +152,21 @@ module CGTools
       # up/down. On a seamless texture every tile edge matches, so there are
       # no seams. (Flips can't vary block by block: two side-by-side blocks
       # with different up/down flips would break along their shared edge.)
+      # Tile lines sit at a seeded phase so they rarely line up with the
+      # face's own edges.
       class MirrorLayout < Base
-        def patch_size; @settings["patch_tiles"] * [@tile_w, @tile_h].max end
-
         def initialize(*a)
           super
+          @pu = 0.1 + 0.8 * Rng.float(@seed, 0, 0, 104) + nudge(1.0, 0)
+          @pv = 0.1 + 0.8 * Rng.float(@seed, 0, 0, 105) + nudge(1.0, 1)
           xmin, ymin, xmax, ymax = @bounds
-          @cols = stripes(xmin / @tile_w, xmax / @tile_w, 0)
-          @rows = stripes(ymin / @tile_h, ymax / @tile_h, 1)
+          @cols = stripes(xmin / @tile_w - @pu, xmax / @tile_w - @pu, 0)
+          @rows = stripes(ymin / @tile_h - @pv, ymax / @tile_h - @pv, 1)
         end
 
-        # [[start_tile, end_tile, flip], ...] covering lo..hi, anchored at tile
-        # 0 (the face's first corner) so the result doesn't depend on extents.
-        # Neighbours with the same flip are merged: no line between them.
+        # [[start_tile, end_tile, flip], ...] covering lo..hi (tile units),
+        # anchored at tile 0 so the result doesn't depend on the face's extents.
+        # Neighbours with the same flip are merged: no edge between them.
         def stripes(lo, hi, axis)
           k = @settings["patch_tiles"]
           wlo = [1, (k * 0.5).round].max
@@ -210,46 +199,37 @@ module CGTools
 
         def find(list, t) list.index { |s| t < s[1] } || list.size - 1 end
 
-        def segments
-          xmin, ymin, xmax, ymax = @bounds
-          out = []
-          @cols[1..].each { |c| x = c[0] * @tile_w; out.concat(clip([x, ymin - 1], [x, ymax + 1])) if x > xmin && x < xmax }
-          @rows[1..].each { |r| y = r[0] * @tile_h; out.concat(clip([xmin - 1, y], [xmax + 1, y])) if y > ymin && y < ymax }
-          out
-        end
-
-        def patch_at(p) [find(@cols, p[0] / @tile_w), find(@rows, p[1] / @tile_h)] end
-
-        def mapping(key)
-          fu = @cols[key[0]][2] ? -1.0 : 1.0
-          fv = @rows[key[1]][2] ? -1.0 : 1.0
-          [fu / @tile_w, 0.0, 0.0, fv / @tile_h, 0.0, 0.0]
-        end
-
-        def anchor(key)
-          c = @cols[key[0]]
-          r = @rows[key[1]]
-          [(c[0] + c[1]) / 2.0 * @tile_w, (r[0] + r[1]) / 2.0 * @tile_h]
-        end
-
-        def patches
-          xmin, ymin, xmax, ymax = @bounds
+        def cells
           out = []
           @cols.each_with_index do |c, ci|
-            x0 = [c[0] * @tile_w, xmin].max
-            x1 = [c[1] * @tile_w, xmax].min
-            next if x1 <= x0
+            x0 = (c[0] + @pu) * @tile_w
+            x1 = (c[1] + @pu) * @tile_w
             @rows.each_with_index do |r, ri|
-              y0 = [r[0] * @tile_h, ymin].max
-              y1 = [r[1] * @tile_h, ymax].min
-              next if y1 <= y0
-              out << { "key" => [ci, ri], "poly" => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "map" => mapping([ci, ri]) }
+              y0 = (r[0] + @pv) * @tile_h
+              y1 = (r[1] + @pv) * @tile_h
+              poly = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+              out << [[ci, ri], poly] if overlaps_face?(poly)
             end
           end
           out
         end
 
-        def estimate; patches.size end
+        def patch_at(p) [find(@cols, p[0] / @tile_w - @pu), find(@rows, p[1] / @tile_h - @pv)] end
+
+        # u = flip * (x / tile - phase): whole numbers on every tile line.
+        def mapping(key)
+          fu = @cols[key[0]][2] ? -1.0 : 1.0
+          fv = @rows[key[1]][2] ? -1.0 : 1.0
+          [fu / @tile_w, 0.0, 0.0, fv / @tile_h, -fu * @pu, -fv * @pv]
+        end
+
+        def anchor(key)
+          c = @cols[key[0]]
+          r = @rows[key[1]]
+          [((c[0] + c[1]) / 2.0 + @pu) * @tile_w, ((r[0] + r[1]) / 2.0 + @pv) * @tile_h]
+        end
+
+        def estimate; cells.size end
       end
 
       # Three [model2d, uv] pairs that pin an affine mapping (rotation, scale,
