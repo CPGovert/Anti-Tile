@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>My Tool</title>
+<style>
+  :root { --bg: #f7f7f8; --panel: #fff; --line: #dcdfe4; --text: #1d2026; --muted: #6b717b; --accent: #1a73c9; --warn: #c0392b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); }
+  header { padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; align-items: baseline; gap: 8px; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .ver { color: var(--muted); font-size: 11px; }
+  main { padding: 14px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { color: var(--muted); }
+  #toast { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 8px 12px; border-radius: 4px; background: #2b2f36; color: #fff; display: none; }
+  #toast.warn { background: var(--warn); }
+</style>
+</head>
+<body>
+<header><h1>My Tool</h1><span class="ver" id="ver"></span></header>
+<main>
+  <div class="row"><span id="sel" class="note">Nothing selected</span></div>
+  <div class="row"><button class="primary" id="bNumber" disabled>Number left to right</button></div>
+  <p class="note">Replace this panel with your tool's controls. Keep the
+    version handshake and the call() wrapper in app.js.</p>
+</main>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
