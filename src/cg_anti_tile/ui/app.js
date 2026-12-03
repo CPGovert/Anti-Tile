@@ -2,7 +2,7 @@
    Ruby answers by calling App.<fn>(data). */
 (function () {
   "use strict";
-  const VERSION = "0.1.1"; // keep in step with main.rb VERSION and the loader's ext.version
+  const VERSION = "0.1.2"; // keep in step with main.rb VERSION and the loader's ext.version
   const $ = (id) => document.getElementById(id);
   const SU = typeof window.sketchup !== "undefined";
 
@@ -81,7 +81,10 @@
     $("rotation").value = s.rotation; $("rotationV").textContent = `±${Math.round(s.rotation)}°`;
     $("scale").value = s.scale; $("scaleV").textContent = `±${Math.round(s.scale)}%`;
     $("seed").value = s.seed;
-    $("patchTiles").textContent = `= ${(+s.patch_tiles).toFixed(1)} × texture`;
+    const t = tileMax();
+    $("patchTiles").textContent = s.patch_size
+      ? (t ? `= ${(s.patch_size / t).toFixed(2).replace(/\.?0+$/, "")} × texture` : "")
+      : `= ${(+s.patch_tiles).toFixed(1)} × texture (auto)`;
     $("randomOnly").classList.toggle("dim", s.mode === "mirror");
     $("modeNote").textContent = s.mode === "mirror"
       ? "Flips whole rows and columns of tiles. No seams on a seamless texture, but less variety."
@@ -133,6 +136,18 @@
 
   function busy(on) { S.busy = on; updateButtons(); }
 
+  // Debounced: dragging a colour slider in the Materials panel sends many updates.
+  const refreshMaterials = debounce(() => {
+    const d = S.pendingMaterials;
+    S.materials = d.materials || [];
+    // Follow the native Materials panel unless a patch group is being edited.
+    if (d.current && !S.selection.groups) S.material = d.current;
+    delete S.images[S.material]; // texture or its size may have changed
+    fillMaterials();
+    showSettings();
+    requestPreview();
+  }, 300);
+
   // ------------------------------------------------------------------ Ruby -> JS
 
   const App = {
@@ -159,14 +174,9 @@
       if (!bake) showPreview();
     },
     selection(s) { S.selection = s; S.busy = false; showSelection(); requestPreview(); },
-    materials(d) {
-      const wasCurrent = S.material;
-      S.materials = d.materials || [];
-      // Follow the native Materials panel unless a patch group is being edited.
-      if (d.current && !S.selection.groups) S.material = d.current;
-      fillMaterials();
-      if (S.material !== wasCurrent) requestPreview();
-    },
+    // Pushed by Ruby whenever a material is picked, added or edited in the
+    // Materials panel (its texture or size may have changed).
+    materials(d) { S.pendingMaterials = d; refreshMaterials(); },
     texture(d) {
       if (!d.url) return;
       const img = new Image();
@@ -184,8 +194,7 @@
     },
     length(d) {
       if (d.error) { toast(d.error, true); showPreview(); return; }
-      const t = tileMax();
-      if (t > 0 && d.inches > 0) { S.settings.patch_tiles = Math.min(100, Math.max(0.25, d.inches / t)); showSettings(); changed(); }
+      if (d.inches > 0) { S.settings.patch_size = d.inches; showSettings(); changed(); }
     },
     done(r) {
       busy(false);
@@ -228,5 +237,5 @@
 
   if (SU) call("ready");
   else App.init({ version: VERSION, materials: [], selection: { faces: 0, instances: 0, groups: 0 },
-                  settings: {}, defaults: { mode: "random", patch_tiles: 3, offset: 100, rotation: 180, scale: 8, seed: 1 } });
+                  settings: {}, defaults: { mode: "random", patch_size: null, patch_tiles: 1, offset: 100, rotation: 180, scale: 8, seed: 1 } });
 })();

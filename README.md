@@ -46,7 +46,7 @@ so this works after saving and reopening the model.
 |---|---|
 | Material | Source material. Follows the Materials panel selection; the list shows every textured material in the model. |
 | Mode | **Random patches**: offset, rotation and scale per patch. Breaks up repetition best, but there are faint seams between patches. **Mirror only**: flips whole rows and columns of tiles. No seams on a seamless texture, but less variety. |
-| Patch size | In model units. Default is 3 × the texture's size. Bigger means fewer seams; smaller means more variety. |
+| Patch size | In model units; what you type is kept even if you later change the texture's size. Default (auto) is the texture's own size. **Keep it at or below the texture size**: a patch bigger than the texture still shows the repeat inside itself. |
 | Offset | How far each patch's texture slides, as % of one tile (100% = anywhere). |
 | Rotation | ± degrees. 180 = any direction. |
 | Scale | ± % size change per patch (up to 15%). |
@@ -54,13 +54,22 @@ so this works after saving and reopening the model.
 
 ### Recommended settings
 
+The rule that matters most (found in testing): **patch size between ½ and 1 × the
+texture size.** Each patch then shows one random piece of the texture with no
+repeat inside it. Keep the texture at its true real-world size rather than
+stretching it to get bigger patches - stretching blurs it up close.
+
 | Surface | Mode | Patch size | Offset | Rotation | Scale |
 |---|---|---|---|---|---|
-| Gravel / dirt | Random | 2-3 × texture | 100% | ±180° | ±8% |
-| Grass (no mowing stripes) | Random | 3-4 × texture | 100% | ±180° | ±10% |
-| Asphalt | Random | 3 × texture | 100% | ±180° (±15° if it has streaks) | ±5% |
-| Concrete, broom finish or directional | Mirror only, or Random with ±5° | 4 × texture | 100% | ±0-5° | ±3% |
-| Concrete, mottled / polished slab | Random | 4 × texture | 100% | ±180° | ±5% |
+| Gravel / dirt | Random | ½-1 × texture | 100% | ±180° | ±8% |
+| Grass (no mowing stripes) | Random | ½-1 × texture | 100% | ±180° | ±10% |
+| Asphalt | Random | 1 × texture | 100% | ±180° (±15° if it has streaks) | ±5% |
+| Concrete, broom finish or directional | Mirror only, or Random with ±5° | 1 × texture | 100% | ±0-5° | ±3% |
+| Concrete, mottled / polished slab | Random | 1 × texture | 100% | ±180° | ±5% |
+
+Small textures on big areas mean a lot of patches (it warns above about 2,000).
+That's what *Bake Non-Repeating Material* (next phase) is for: it makes one big
+texture with no repeat, so patches can be large again.
 
 If the panel says the texture **may not be seamless**, use Random (it hides the
 texture's own seams); Mirror only would show them as lines.

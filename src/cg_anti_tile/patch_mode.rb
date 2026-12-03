@@ -115,14 +115,14 @@ module CGTools
       def self.layout_for(data, material, settings)
         frame, loops2d = frame_and_loops(data)
         tw, th = tile_size(material)
-        [frame, Layout.build(loops2d, tw, th, settings)]
+        [frame, Layout.build(loops2d, tw, th, Settings.resolve(settings, tw, th))]
       end
 
       # Cheap count for the "this is a lot" warning (no cells computed).
       def self.estimate(data, material, settings)
         _, loops2d = frame_and_loops(data)
         tw, th = tile_size(material)
-        Layout.build(loops2d, tw, th, settings).estimate
+        Layout.build(loops2d, tw, th, Settings.resolve(settings, tw, th)).estimate
       end
 
       # ------------------------------------------------------------------
@@ -132,7 +132,7 @@ module CGTools
       def self.pieces_for(data, material, settings)
         _, loops2d = frame_and_loops(data)
         tw, th = tile_size(material)
-        Patches.build(loops2d, tw, th, settings)
+        Patches.build(loops2d, tw, th, Settings.resolve(settings, tw, th))
       end
 
       # Fill an (empty) patch group from its stored data: every patch is

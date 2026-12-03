@@ -213,6 +213,15 @@ class PatchModeTest < Minitest::Test
     assert_equal %i[start commit start commit start commit], ops
   end
 
+  def test_patch_size_is_a_length
+    @model.selection.add(rect(@model.entities, 0, 0, 480, 360))
+    PM.apply("Gravel", EXT::Settings.patch("patch_size" => 120))
+    g = @model.entities.grep(Sketchup::Group).first
+    @gravel.texture = Sketchup::Texture.new(240, 240) # texture made bigger in the Materials panel
+    _, layout = PM.layout_for(JSON.parse(g.get_attribute(EXT::DICT, "data")), @gravel, JSON.parse(g.get_attribute(EXT::DICT, "settings")))
+    assert_in_delta 120, layout.patch_size, 1e-9, "still the size that was typed"
+  end
+
   def test_settings_remembered
     PM.save_settings(settings("scale" => 12))
     assert_equal 12, PM.saved_settings["scale"]

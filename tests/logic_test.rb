@@ -139,6 +139,16 @@ class SettingsTest < Minitest::Test
     assert_equal "random", s["mode"]
     assert_equal 77, s["seed"]
     refute s.key?("junk")
+    assert_nil s["patch_size"], "automatic by default"
+    assert_equal 1.0, s["patch_tiles"], "default patch = one texture repeat"
+  end
+
+  def test_typed_patch_size_survives_a_texture_resize
+    s = AT::Settings.patch("patch_size" => 72)
+    assert_equal 3.0, AT::Settings.resolve(s, 24, 24)["patch_tiles"]
+    assert_equal 0.5, AT::Settings.resolve(s, 144, 144)["patch_tiles"]
+    assert_equal 1.0, AT::Settings.resolve(AT::Settings.patch({}), 144, 144)["patch_tiles"], "auto follows the texture"
+    assert_nil AT::Settings.patch("patch_size" => -3)["patch_size"]
     assert_equal AT::Settings::PATCH_DEFAULTS.keys.sort, AT::Settings.patch(nil).keys.sort
   end
 end

@@ -111,6 +111,9 @@ root. Extension Manager → Install Extension installs it.
   (holes, concave), welds shared corners, checks the areas add up (nudging the
   layout and retrying if a cell edge lies on a face edge), and the faces are
   built with `Entities#build`. Inside edges are shared, so soft/smooth hides them.
+- **Patch size <= texture size** (Chris's test, v0.1.1): a patch bigger than the
+  texture shows the repeat inside itself. Default is 1 x texture; patch size is
+  stored as a length (`patch_size`), resolved per material by `Settings.resolve`.
 - ruby.sketchup.com is on the environment's allowed hosts: check API names there.
 - Template bug noticed: `new_extension.py` also rewrites CLAUDE.md's "has it been
   renamed?" sentence, so it names the new file. Fix in the template.

@@ -4,19 +4,30 @@ module CGTools
     module Settings
       PATCH_DEFAULTS = {
         "mode"        => "random", # "random" or "mirror"
-        "patch_tiles" => 3.0,      # patch size as a multiple of the texture tile
+        "patch_size"  => nil,      # patch size in inches; nil = automatic (patch_tiles x texture)
+        "patch_tiles" => 1.0,      # automatic size, as a multiple of the texture
         "offset"      => 100,      # % of a tile
         "rotation"    => 180,      # +/- degrees
         "scale"       => 8,        # +/- %
         "seed"        => 1,
       }.freeze
 
+      # The settings the layout uses: a typed patch size (a length) becomes a
+      # multiple of this material's texture, so the size stays what was typed
+      # even if the texture's size is changed later.
+      def self.resolve(settings, tile_w, tile_h)
+        s = patch(settings)
+        return s unless s["patch_size"]
+        s.merge("patch_tiles" => (s["patch_size"] / [tile_w, tile_h].max).clamp(0.01, 1000.0))
+      end
+
       def self.patch(h)
         h = PATCH_DEFAULTS.merge((h || {}).select { |k, _| PATCH_DEFAULTS.key?(k) })
         num = ->(v, d) { Float(v) rescue d }
         {
           "mode"        => h["mode"].to_s == "mirror" ? "mirror" : "random",
-          "patch_tiles" => num.call(h["patch_tiles"], 3.0).clamp(0.25, 100.0),
+          "patch_size"  => (v = (Float(h["patch_size"]) rescue nil)) && v > 0 ? v : nil,
+          "patch_tiles" => num.call(h["patch_tiles"], 1.0).clamp(0.1, 100.0),
           "offset"      => num.call(h["offset"], 100).clamp(0, 100),
           "rotation"    => num.call(h["rotation"], 180).clamp(0, 180),
           "scale"       => num.call(h["scale"], 8).clamp(0, 15),

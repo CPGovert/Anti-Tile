@@ -12,7 +12,7 @@ texture whose size is about 1 m (3' 3 3/8").
 ## Phase 1: Patch Randomizer
 
 ### 0. Install
-- [ ] Extension Manager > Install Extension > `cg_anti_tile-0.1.1.rbz`, then **restart SketchUp**.
+- [ ] Extension Manager > Install Extension > `cg_anti_tile-0.1.2.rbz`, then **restart SketchUp**.
 - [ ] An **Anti-Tile** toolbar shows three buttons: Patch Randomize, Bake, Re-randomize / Edit. Icons look right on your screen.
 - [ ] **Extensions > Anti-Tile** has the same three items plus *Re-randomize Selected Patch Groups*.
 
@@ -62,7 +62,8 @@ the docs.
 
 ### 8. Settings
 - [ ] Change settings, close and reopen the panel (and SketchUp): the last-used settings come back.
-- [ ] **Reset to defaults** restores Random, 3× texture, 100%, ±180°, ±8%, seed 1.
+- [ ] **Reset to defaults** restores Random, patch size = texture size (auto), 100%, ±180°, ±8%, seed 1.
+- [ ] Type a patch size (e.g. `6'`), then change the texture's size in the Materials panel: the panel keeps 6' and updates "= … × texture" and the preview straight away.
 - [ ] Type a patch size in your own units (`10'`, `3m`): it's accepted and shown back with fractions.
 
 ### 9. Render check

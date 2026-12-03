@@ -14,7 +14,7 @@ module CGTools
     unless file_loaded?(__FILE__)
       ext = SketchupExtension.new("Anti-Tile", File.join(PLUGIN_ID, "main"))
       ext.description = "Hides texture repetition on big ground surfaces (gravel, grass, asphalt, concrete): random texture patches, and (coming) baked non-repeating materials."
-      ext.version   = "0.1.1"
+      ext.version   = "0.1.2"
       ext.creator   = "CG Tools"
       ext.copyright = "2026"
       Sketchup.register_extension(ext, true)

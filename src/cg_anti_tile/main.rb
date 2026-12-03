@@ -13,7 +13,7 @@ require 'json'
 
 module CGTools
   module AntiTile
-    VERSION = "0.1.1".freeze     # keep in step with ext.version and ui/app.js
+    VERSION = "0.1.2".freeze     # keep in step with ext.version and ui/app.js
     DICT    = "CGAntiTile".freeze # attribute dictionary on groups / materials
     TITLE   = "Anti-Tile".freeze
     MIN_SU  = 22                  # SketchUp 2022: Entities#build

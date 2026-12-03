@@ -53,10 +53,11 @@ function gravel(seamless) {
 }
 const MATS = [{ name: 'Gravel', label: 'Gravel', tile: [39.37, 39.37], size: '3\\' 3 3/8" x 3\\' 3 3/8"' },
               { name: 'Bad', label: 'Bad (not seamless)', tile: [39.37, 39.37], size: '3\\' 3 3/8"' }];
+window.MATS = MATS;
 window.sketchup = {
   ready() { __calls.push('ready'); setTimeout(() => App.init({ version: window.__rubyVersion, tab: 'patch', materials: MATS, current: 'Gravel',
     selection: { faces: 1, instances: 0, groups: 0 }, settings: { patch_tiles: 3, seed: 4 },
-    defaults: { mode: 'random', patch_tiles: 3, offset: 100, rotation: 180, scale: 8, seed: 1 } }), 0); },
+    defaults: { mode: 'random', patch_size: null, patch_tiles: 1, offset: 100, rotation: 180, scale: 8, seed: 1 } }), 0); },
   preview(j) { const a = JSON.parse(j); __calls.push('preview:' + a.settings.mode); setTimeout(() => App.preview(__layouts[a.settings.mode]), 0); },
   texture(name) { __calls.push('texture:' + name); setTimeout(() => App.texture({ name, url: gravel(name === 'Gravel') }), 0); },
   length(t) { __calls.push('length:' + t); setTimeout(() => App.length({ inches: 157.48 }), 0); },
@@ -118,7 +119,12 @@ with sync_playwright() as p:
         pg.click("input[value=random]")
 
         pg.fill("#patchSize", "4m"); pg.press("#patchSize", "Enter"); pg.wait_for_timeout(300)
-        check("typed patch size goes to Ruby and back as tiles", "length:4m" in pg.evaluate("__calls") and "4.0 ×" in pg.inner_text("#patchTiles"), pg.inner_text("#patchTiles"))
+        check("typed patch size goes to Ruby and is kept as a length", "length:4m" in pg.evaluate("__calls") and "= 4 × texture" == pg.inner_text("#patchTiles"), pg.inner_text("#patchTiles"))
+        pg.evaluate("""App.materials({ materials: [{ name: 'Gravel', label: 'Gravel', tile: [78.74, 78.74], size: "6' 6 3/4in" }], current: 'Gravel' })""")
+        pg.wait_for_timeout(600)
+        check("texture resized in the Materials panel: size kept, ratio and preview refreshed",
+              "= 2 × texture" == pg.inner_text("#patchTiles") and pg.evaluate("__calls").count("texture:Gravel") >= 2, pg.inner_text("#patchTiles"))
+        pg.evaluate("App.materials({ materials: MATS, current: 'Gravel' })"); pg.wait_for_timeout(600)
 
         pg.select_option("#material", "Bad"); pg.wait_for_timeout(400)
         check("non-seamless texture warns", "may not be seamless" in pg.inner_text("#seamWarn"), pg.inner_text("#seamWarn"))
@@ -128,7 +134,7 @@ with sync_playwright() as p:
         pg.click("#bApply"); pg.wait_for_timeout(300)
         applied = [c for c in pg.evaluate("__calls") if c.startswith("apply:")]
         sent = json.loads(applied[-1][6:]) if applied else {}
-        check("Randomize sends material and settings", sent.get("material") == "Gravel" and sent.get("settings", {}).get("seed") == 42 and abs(sent["settings"]["patch_tiles"] - 4.0) < 1e-6, str(sent))
+        check("Randomize sends material and settings", sent.get("material") == "Gravel" and sent.get("settings", {}).get("seed") == 42 and abs(sent["settings"]["patch_size"] - 157.48) < 1e-6, str(sent))
         check("result toast", "61 patches" in pg.inner_text("#toast"), pg.inner_text("#toast"))
         check("selecting the new group switches to edit mode", pg.is_visible("#bReroll") and pg.is_visible("#bUpdate") and not pg.is_visible("#bApply"))
         check("edit mode banner", "Editing 1 patch group (seed 42" in pg.inner_text("#sel"), pg.inner_text("#sel"))
@@ -136,7 +142,7 @@ with sync_playwright() as p:
         check("Re-randomize round trip", "rerandomize" in pg.evaluate("__calls") and "seed 777" in pg.inner_text("#toast"), pg.inner_text("#toast"))
 
         pg.click("#bReset"); pg.wait_for_timeout(100)
-        check("Reset to defaults", pg.input_value("#seed") == "1" and pg.input_value("#scale") == "8")
+        check("Reset to defaults", pg.input_value("#seed") == "1" and pg.input_value("#scale") == "8" and "1.0 × texture (auto)" in pg.inner_text("#patchTiles"), pg.inner_text("#patchTiles"))
 
         pg.click("#tBake")
         check("Bake tab says it's coming", "next phase" in pg.inner_text("#pBake"))
