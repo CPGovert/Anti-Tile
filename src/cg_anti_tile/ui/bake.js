@@ -141,21 +141,32 @@
   }
 
   // Smooth random field in about -1..1 that repeats over the bake: a sum of
-  // waves with whole-number wave vectors (so it tiles) around `f` cycles per
-  // bake, in every direction, with random phases. No lattice, so no stripes
-  // or grid even at very low frequencies.
-  function waves(seed, f) {
-    const cand = [], lo = Math.max(1, f * 0.6), hi = Math.max(lo + 1.01, f * 1.7), R = Math.ceil(hi);
-    for (let kx = 0; kx <= R; kx++) for (let ky = -R; ky <= R; ky++) {
-      if (kx === 0 && ky <= 0) continue; // (k) and (-k) are the same wave
-      const k = Math.hypot(kx, ky);
-      if (k >= lo && k <= hi) cand.push([kx, ky, k]);
+  // waves with whole-number wave vectors (so it tiles), in every direction,
+  // with random phases and strengths. No lattice, so no stripes or grid even at
+  // low frequencies. Several octaves around `f` cycles per bake (half size up
+  // to 8x smaller), weaker as they get smaller, like real ground; a single
+  // band of sizes made an even "hammered metal" pattern (Chris's test).
+  function waves(seed, f, maxK = 128) {
+    const list = [];
+    let energy = 0, n = 0;
+    for (let o = -1; o <= 3; o++) {
+      const c = f * Math.pow(2, o), lo = Math.max(1, c / Math.SQRT2), hi = Math.min(maxK, c * Math.SQRT2);
+      if (hi < lo) continue;
+      const R = Math.ceil(hi), cand = [];
+      for (let kx = 0; kx <= R; kx++) for (let ky = -R; ky <= R; ky++) {
+        if (kx === 0 && ky <= 0) continue; // (k) and (-k) are the same wave
+        const k = Math.hypot(kx, ky);
+        if (k >= lo && k <= hi) cand.push([kx, ky, k]);
+      }
+      const pick = cand.map((cd, i) => [float(seed, i, o + 7, 5), cd]).sort((x, y) => x[0] - y[0]).slice(0, 24).map((x) => x[1]);
+      const octave = (o < 0 ? 0.6 : 1) * f / c; // weaker as the waves get smaller
+      for (const [kx, ky] of pick) {
+        const a = octave * (0.4 + 1.2 * float(seed, kx, ky, 7)) / Math.sqrt(pick.length);
+        list.push([kx, ky, a, float(seed, kx, ky, 6) * Math.PI * 2]);
+        energy += a * a / 2; n++;
+      }
     }
-    const pick = cand.map((c, i) => [float(seed, i, 0, 5), c]).sort((x, y) => x[0] - y[0]).slice(0, 48).map((x) => x[1]);
-    let norm = 0;
-    const list = pick.map(([kx, ky, k], i) => { const a = 1 / k; norm += a * a / 2; return [kx, ky, a, float(seed, kx, ky, 6) * Math.PI * 2]; });
-    norm = 1 / (2 * Math.sqrt(norm)); // ~ +-1 at 2 standard deviations
-    return { list, norm };
+    return { list, norm: n ? 1 / (2 * Math.sqrt(energy)) : 0 }; // ~ +-1 at 2 standard deviations
   }
   function waveAt(w, u, v) {
     let s = 0;
@@ -170,7 +181,7 @@
     // Variation must be clearly smaller than the bake, or the bake's own
     // repeat shows as big light/dark spots in a grid.
     const fv = Math.max(1.5, bakeFt / Math.max(0.1, o.varSizeFt));
-    const wb = waves(o.seed + 1000, fv), wt = waves(o.seed + 2000, fv * 0.8);
+    const wb = waves(o.seed + 1000, fv, res / 4), wt = waves(o.seed + 2000, fv * 0.8, res / 4);
     const fg = Math.max(1, Math.round(bakeFt / Math.max(0.1, o.grungeSizeFt)));
     const bri = new Float32Array(res * res), tint = new Float32Array(res * res), dirt = new Float32Array(res * res);
     const cover = o.grunge; // 0..1
