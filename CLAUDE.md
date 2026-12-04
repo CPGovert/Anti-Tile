@@ -37,6 +37,7 @@ src/cg_anti_tile/logic/          PURE Ruby, no SketchUp calls: rng, geom2d, fram
 src/cg_anti_tile/ui/             index.html, app.js (VERSION), preview.js     <- version 3
                                  bake.js: Phase 2 bake algorithm (no DOM; browser + Node)
                                  bake_tab.js: Bake tab (auto sizes, presets, preview, transfer)
+                                 steppers.js: - / + and click-to-type on every slider
 src/cg_anti_tile/icons/          patch / bake / rerandom / toggle: SVG + 24px PNG
 tools/build.py                   src/ -> dist/<id>-<version>.rbz  (--check, --release)
 tools/render_icons.py            SVG -> PNG + docs/icons.png preview sheet
@@ -143,6 +144,10 @@ root. Extension Manager → Install Extension installs it.
   material + `PatchMode.apply(..., source_name:, op: false)` (faces found by their
   current material, painted with the bake). Source read with `Texture#write(path,
   true)` so SketchUp colour adjustments carry into the bake.
+- **Subtle variation/grunge hides patch edges (0.2.1).** Strong grunge baked into
+  the texture is cut at every patch edge; a see-through overlay face fixed it but
+  Chris preferred keeping settings low. If it's wanted again, the design was:
+  overlay PNG over the whole outline, 1" up, on the patches tag, no shadows.
 - ruby.sketchup.com is on the environment's allowed hosts: check API names there.
 - Template bug noticed: `new_extension.py` also rewrites CLAUDE.md's "has it been
   renamed?" sentence, so it names the new file. Fix in the template.

@@ -133,7 +133,7 @@ selected faces as patches, so the bake's own repeat doesn't show either.
    says how much ground the bake covers, how sharp it is and how many patches
    it makes, for example *Bake covers 40' × 40' · as sharp as the original ·
    about 25 patches · ≈ 20 MB*.
-4. Check the preview (*Anti-Tile*, *Plain repeat*, *Close-up*), then click
+4. Check the preview (*Anti-Tile*, *Plain repeat*, and the small *Source | Bake* close-up under it, at 1:1 pixels), then click
    **Bake and apply** (20-40 seconds for 8K). One Ctrl+Z undoes it.
 
 The new material is called e.g. *Gravel (Anti-Tile)*. Your original material

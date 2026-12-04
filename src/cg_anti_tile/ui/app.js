@@ -2,7 +2,7 @@
    Ruby answers by calling App.<fn>(data). */
 (function () {
   "use strict";
-  const VERSION = "0.2.0"; // keep in step with main.rb VERSION and the loader's ext.version
+  const VERSION = "0.2.1"; // keep in step with main.rb VERSION and the loader's ext.version
   const $ = (id) => document.getElementById(id);
   const SU = typeof window.sketchup !== "undefined";
 

@@ -210,6 +210,26 @@
     return s * w.norm;
   }
 
+  // waveAt at every pixel centre of a res x res grid, without a cosine per
+  // pixel: cos(A + B) = cosA cosB - sinA sinB with A from the column (kx u)
+  // and B from the row (ky v + phase), tabled once per wave.
+  function waveGrid(w, res) {
+    const out = new Float32Array(res * res), cu = new Float32Array(res), su = new Float32Array(res);
+    const cv = new Float32Array(res), sv = new Float32Array(res);
+    for (const [kx, ky, a, ph] of w.list) {
+      const s = a * w.norm;
+      for (let i = 0; i < res; i++) {
+        const t = (i + 0.5) / res, A = 2 * Math.PI * kx * t, Bv = 2 * Math.PI * ky * t + ph;
+        cu[i] = Math.cos(A); su[i] = Math.sin(A); cv[i] = s * Math.cos(Bv); sv[i] = s * Math.sin(Bv);
+      }
+      for (let y = 0; y < res; y++) {
+        const c = cv[y], sn = sv[y], row = y * res;
+        for (let x = 0; x < res; x++) out[row + x] += cu[x] * c - su[x] * sn;
+      }
+    }
+    return out;
+  }
+
   // Low-resolution fields for variation and grunge (they're smooth), sampled
   // bilinearly with wrap-around while baking.
   function fields(o, res) {
@@ -222,18 +242,12 @@
     // value noise made angular, diamond-like blotches), cut off by a threshold.
     const fg = Math.max(1.5, bakeFt / Math.max(0.1, o.grungeSizeFt));
     const wg = o.grunge > 0 ? waves(o.seed + 3000, fg, res / 4) : null;
-    const bri = new Float32Array(res * res), tint = new Float32Array(res * res), dirt = new Float32Array(res * res);
-    const cover = o.grunge; // 0..1
+    const n2 = res * res, cover = o.grunge; // 0..1
+    const bri = o.brightness > 0 ? waveGrid(wb, res) : new Float32Array(n2);
+    const tint = o.tint > 0 ? waveGrid(wt, res) : new Float32Array(n2);
+    const dirt = cover > 0 ? waveGrid(wg, res) : new Float32Array(n2);
     const t0 = 0.55 - cover * 1.1;
-    for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
-      const u = (x + 0.5) / res, v = (y + 0.5) / res, p = y * res + x;
-      if (o.brightness > 0) bri[p] = waveAt(wb, u, v);
-      if (o.tint > 0) tint[p] = waveAt(wt, u, v);
-      if (cover > 0) {
-        const n = waveAt(wg, u, v);
-        dirt[p] = smoothstep(t0, t0 + 0.45, n);
-      }
-    }
+    if (cover > 0) for (let p = 0; p < n2; p++) dirt[p] = smoothstep(t0, t0 + 0.45, dirt[p]);
     // Zero average, so the bake keeps the source's overall tone.
     for (const a of [bri, tint]) { let m = 0; for (let p = 0; p < a.length; p++) m += a[p]; m /= a.length; for (let p = 0; p < a.length; p++) a[p] -= m; }
     return { res, bri, tint, dirt };
@@ -356,5 +370,5 @@
     return { width: size, height: size, data: bakeRect(pl, 0, 0, size, size, new Uint8ClampedArray(size * size * 4)) };
   }
 
-  return { mix, hash, float, phi, phiInv, eigen3, prepare, downsample, modelFor, plan, bakeRect, bake, fbm, waves, waveAt, grid, DEFAULTS, LUT };
+  return { mix, hash, float, phi, phiInv, eigen3, prepare, downsample, modelFor, plan, bakeRect, bake, fbm, waves, waveAt, grid, waveGrid, DEFAULTS, LUT };
 });

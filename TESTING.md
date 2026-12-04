@@ -95,7 +95,8 @@ Use your 200' test square painted with Gravel_01_1K (5'), and a 12" cube for sca
 - [ ] Under the material it says *Texture 5' × 5', 1024 × 1024 px*.
 - [ ] The summary says *Bake covers 40' × 40' · as sharp as the original · about … patches · ≈ … MB*.
 - [ ] **Balanced** changes it to 80' × 80' and 50% sharpness; **Sharp** goes back.
-- [ ] Preview: *Anti-Tile* (whole square, patches), *Plain repeat* (grid shows), *Close-up* (original | bake side by side, both sharp).
+- [ ] Preview: *Anti-Tile* (whole square, patches), *Plain repeat* (grid shows), and the small *Source | Bake* close-up under it (both sharp, no seam in the middle).
+- [ ] Sliders (both tabs): **−** / **+** move one step, holding repeats; click the number, type a value, Enter. Esc cancels; a number past the end of the slider stops at the end.
 - [ ] *Surface: Concrete, broom finish* turns **Rotate** off (More settings).
 
 ### 14. Bake and apply

@@ -19,6 +19,14 @@
   .row > label:first-child { width: 92px; flex: none; color: var(--muted); }
   .row input[type=range] { flex: 1; }
   .row .val { width: 50px; text-align: right; font-variant-numeric: tabular-nums; }
+  .closepair .pair { display: flex; gap: 10px; }
+  .closepair figure { margin: 0; flex: 1; min-width: 0; }
+  .closepair figcaption { font-weight: 600; font-size: 12px; margin-bottom: 3px; }
+  .closepair canvas { width: 100%; max-width: 190px; aspect-ratio: 1; display: block; border-radius: 3px; background: #2b2f36; image-rendering: pixelated; }
+  .row .val.edit { cursor: text; border-bottom: 1px dotted var(--muted); }
+  .row .valedit { width: 50px; box-sizing: border-box; text-align: right; font: inherit; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 3px; }
+  .row button.step { flex: none; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 15px; border-radius: 11px; touch-action: none; user-select: none; }
+  .row .step + input[type=range] { margin-left: -2px; }
   select, input[type=text], input[type=number] { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
   select { flex: 1; min-width: 0; }
   #patchSize { width: 110px; } #seed { width: 96px; }
@@ -122,9 +130,16 @@
   <div class="summary" id="bkSummary"></div>
 
   <div class="row" style="justify-content: space-between">
-    <div class="seg"><button id="vbBake" class="on">Anti-Tile</button><button id="vbPlain">Plain repeat</button><button id="vbClose">Close-up</button></div>
+    <div class="seg"><button id="vbBake" class="on">Anti-Tile</button><button id="vbPlain">Plain repeat</button></div>
   </div>
   <div class="preview"><canvas id="bkCv"></canvas><span class="tag" id="bkTag"></span></div>
+  <div class="closepair">
+    <div class="sub" style="margin:8px 0 4px">Close-up, 1:1 pixels <span class="note" id="bkPairLabel"></span></div>
+    <div class="pair">
+      <figure><figcaption>Source</figcaption><canvas id="bkSrcClose" width="190" height="190"></canvas></figure>
+      <figure><figcaption>Bake</figcaption><canvas id="bkBakeClose" width="190" height="190"></canvas></figure>
+    </div>
+  </div>
 
   <details id="bkMore">
     <summary>More settings</summary>
@@ -162,6 +177,7 @@
 <script src="preview.js"></script>
 <script src="bake.js"></script>
 <script src="bake_tab.js"></script>
+<script src="steppers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

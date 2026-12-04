@@ -144,3 +144,9 @@ test("modelFor keeps the full source when the bake is as sharp, and caches", () 
   assert.equal(a.width, SRC.width);
   assert.equal(a, b);
 });
+
+test("waveGrid matches waveAt at every pixel (fast path, same pattern)", () => {
+  const w = B.waves(11, 5, 64), g = B.waveGrid(w, 48);
+  for (let y = 0; y < 48; y += 5) for (let x = 0; x < 48; x += 3)
+    assert.ok(Math.abs(g[y * 48 + x] - B.waveAt(w, (x + 0.5) / 48, (y + 0.5) / 48)) < 1e-5);
+});

@@ -27,7 +27,7 @@
 
   const T = {
     s: Object.assign({}, DEFAULTS), materials: [], material: null, src: null, img: null, data: null, models: {},
-    sel: { faces: 0, groups: 0, area: 0, extent: 0 }, view: "bake", preview: null, previewKey: null, closeKey: null,
+    sel: { faces: 0, groups: 0, area: 0, extent: 0 }, view: "bake", preview: null, previewKey: null,
     busy: false, job: null, pending: null,
   };
 
@@ -88,7 +88,7 @@
   function requestSource() {
     if (!T.material) { T.src = null; showAll(); return; }
     if (T.src && T.src.name === T.material && T.data) return;
-    T.src = null; T.data = null; T.models = {}; T.previewKey = T.closeKey = null;
+    T.src = null; T.data = null; T.models = {}; T.previewKey = T.pairKey = null;
     $("bkTile").textContent = "Reading the texture...";
     ctx.call("bakeSource", T.material);
   }
@@ -143,6 +143,7 @@
     cv.width = W; cv.height = H;
     const g = cv.getContext("2d");
     g.fillStyle = "#2b2f36"; g.fillRect(0, 0, W, H);
+    drawPair();
     if (!T.data) { $("bkTag").textContent = T.material ? "Loading texture..." : ""; return; }
     const key = bakeKey();
     if (T.previewKey !== key) {
@@ -152,7 +153,6 @@
       c.toBlob((b) => { if (b) { T.bytesPerPx = b.size / (P * P) * 0.85; showSummary(); } }, "image/jpeg", 0.92);
     }
     const [bw] = bakeIn(), area = Math.max(T.sel.extent || 2400, bw * 1.5); // inches shown across
-    if (T.view === "close") return drawClose(g, W, H);
     const px = W / area;
     if (T.view === "plain") {
       tileFill(g, T.img, T.src.tile[0] * px, W, H);
@@ -179,28 +179,31 @@
       g.fillStyle = pat; g.fillRect(i * cell, j * cell, Math.ceil(cell) + 1, Math.ceil(cell) + 1);
     }
   }
-  // 1:1 pixels: original on the left, bake on the right (around the spot
-  // where the bake repeats, so a seam would show).
-  function drawClose(g, W, H) {
-    const N = T.s.outSize, half = Math.floor(W / 2), h = H;
-    const ppi = N / bakeIn()[0];
-    const pat = g.createPattern(T.img, "repeat");
+  // w x h pixels of the full-size bake, centred on its corner (where it
+  // repeats, so a seam would show); rows/columns wrap around the bake edge.
+  function repeatCrop(N, w, h) {
+    const pl = B.plan(model(N), opts(), N), id = new ImageData(w, h);
+    const x0 = N - Math.floor(w / 2), y0 = N - Math.floor(h / 2);
+    const part = (sx, sy, pw, ph, dx, dy) => { if (pw <= 0 || ph <= 0) return; const p = new ImageData(pw, ph); B.bakeRect(pl, sx, sy, pw, ph, p.data);
+      for (let y = 0; y < ph; y++) id.data.set(p.data.subarray(y * pw * 4, (y + 1) * pw * 4), ((dy + y) * w + dx) * 4); };
+    const wl = N - x0, ht = N - y0;
+    part(x0, y0, wl, ht, 0, 0); part(0, y0, w - wl, ht, wl, 0); part(x0, 0, wl, h - ht, 0, ht); part(0, 0, w - wl, h - ht, wl, ht);
+    return id;
+  }
+  // Small Source | Bake pair under the preview, always shown (like the test
+  // page): 1:1 pixels of the full-size bake, the source at the same scale.
+  function drawPair() {
+    const sv = $("bkSrcClose"), bv = $("bkBakeClose"), C = sv.width;
+    const clear = (c) => { const g = c.getContext("2d"); g.fillStyle = "#2b2f36"; g.fillRect(0, 0, C, C); };
+    if (!T.data || !T.src) { clear(sv); clear(bv); $("bkPairLabel").textContent = ""; return; }
+    const N = T.s.outSize, ppi = N / bakeIn()[0];
+    const key = bakeKey() + N;
+    if (T.pairKey !== key) { T.pairImg = repeatCrop(N, C, C); T.pairKey = key; }
+    bv.getContext("2d").putImageData(T.pairImg, 0, 0);
+    const g = sv.getContext("2d"), pat = g.createPattern(T.img, "repeat");
     pat.setTransform(new DOMMatrix().scale(ppi / (T.src.px[0] / T.src.tile[0])));
-    g.fillStyle = pat; g.fillRect(0, 0, half, h);
-    const key = bakeKey() + N + "x" + half + "x" + h;
-    if (T.closeKey !== key) {
-      const pl = B.plan(model(N), opts(), N), id = new ImageData(half, h);
-      const x0 = N - Math.floor(half / 2), y0 = N - Math.floor(h / 2);
-      // rows/columns wrap around the bake edge
-      const part = (sx, sy, w, hh, dx, dy) => { if (w <= 0 || hh <= 0) return; const p = new ImageData(w, hh); B.bakeRect(pl, sx, sy, w, hh, p.data);
-        for (let y = 0; y < hh; y++) id.data.set(p.data.subarray(y * w * 4, (y + 1) * w * 4), ((dy + y) * half + dx) * 4); };
-      const wl = N - x0, ht = N - y0;
-      part(x0, y0, wl, ht, 0, 0); part(0, y0, half - wl, ht, wl, 0); part(x0, 0, wl, h - ht, 0, ht); part(0, 0, half - wl, h - ht, wl, ht);
-      T.closeImg = id; T.closeKey = key;
-    }
-    g.putImageData(T.closeImg, half, 0);
-    g.fillStyle = "#fff"; g.fillRect(half - 1, 0, 2, h);
-    $("bkTag").textContent = `Close-up, 1:1 pixels: original | bake (each ${len(half / ppi)} across)`;
+    g.imageSmoothingQuality = "high"; g.fillStyle = pat; g.fillRect(0, 0, C, C);
+    $("bkPairLabel").textContent = `about ${len(C / ppi)} across at ${N / 1024}K; the middle is where the bake repeats`;
   }
 
   // ------------------------------------------------------------ bake + send
@@ -283,8 +286,8 @@
     $("bkGColor").addEventListener("input", (e) => { T.s.grungeColor = e.target.value; changed(); });
     $("bkReset").addEventListener("click", () => { T.s = Object.assign({}, DEFAULTS); changed(); ctx.toast("Bake settings reset to defaults"); });
     $("bkGo").addEventListener("click", go);
-    [["vbBake", "bake"], ["vbPlain", "plain"], ["vbClose", "close"]].forEach(([id, v]) => $(id).addEventListener("click", () => {
-      T.view = v; ["vbBake", "vbPlain", "vbClose"].forEach((x) => $(x).classList.toggle("on", x === id)); draw();
+    [["vbBake", "bake"], ["vbPlain", "plain"]].forEach(([id, v]) => $(id).addEventListener("click", () => {
+      T.view = v; ["vbBake", "vbPlain"].forEach((x) => $(x).classList.toggle("on", x === id)); draw();
     }));
     window.addEventListener("resize", schedule);
   }
@@ -317,7 +320,7 @@
       im.onload = () => {
         const c = canvas(im.width, im.height), g = c.getContext("2d");
         g.drawImage(im, 0, 0);
-        T.src = d; T.img = c; T.data = g.getImageData(0, 0, im.width, im.height); T.models = {}; T.previewKey = T.closeKey = null;
+        T.src = d; T.img = c; T.data = g.getImageData(0, 0, im.width, im.height); T.models = {}; T.previewKey = T.pairKey = null;
         showAll();
       };
       im.src = d.url;
