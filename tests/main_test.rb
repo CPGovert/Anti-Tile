@@ -236,6 +236,121 @@ class PatchModeTest < Minitest::Test
     assert_equal 0, PM.toggle["recreated"], "only once"
   end
 
+  # ---------------------------------------------------------------- bake
+
+  BM = EXT::BakeMode
+  JPG = ("\xFF\xD8\xFF\xE0".b + Random.new(3).bytes(5000)).freeze
+
+  # Send JPG in 3 chunks the way the panel does, then finish.
+  def send_bake(tiles: 8, source: "Gravel", rotate: true)
+    BM.start({ "bytes" => JPG.bytesize, "chunks" => 3 })
+    JPG.bytes.each_slice((JPG.bytesize / 3.0).ceil).with_index { |part, i| assert_equal i, BM.chunk(i, [part.pack("C*")].pack("m0")) }
+    BM.finish({ "source" => source, "bake" => { "tiles" => tiles, "seed" => 4, "outSize" => 8192 },
+                "patch" => { "mode" => "random", "patch_size" => nil, "patch_tiles" => 1, "offset" => 100, "rotation" => rotate ? 180 : 0, "scale" => 0, "seed" => 4 } })
+  end
+
+  def test_bake_source_info
+    @gravel.texture.image_width = 1024
+    i = BM.source_info("Gravel")
+    assert_equal [TILE, TILE], i["tile"]
+    assert_equal [1024, 1024], i["px"]
+    assert_equal false, i["baked"]
+    assert i["error"] = BM.source_info("Plain")["error"]
+  end
+
+  def test_bake_chunks_reassemble_and_must_be_in_order
+    BM.start({ "bytes" => 6, "chunks" => 2 })
+    BM.chunk(0, ["abc"].pack("m0"))
+    assert_raises(PM::UserError) { BM.chunk(0, ["abc"].pack("m0")) }
+    BM.chunk(1, ["def"].pack("m0"))
+    assert BM.received?
+    path = BM.instance_variable_get(:@job)["path"]
+    assert_equal "abcdef", File.binread(path)
+    BM.cancel
+    refute File.exist?(path)
+    assert_raises(PM::UserError) { BM.chunk(0, "") }
+  end
+
+  def test_bake_makes_material_and_patches_selected_face_in_one_step
+    face = rect(@model.entities, 0, 0, 2400, 2400) # 200' square
+    face.material = @gravel
+    @model.selection.add(face)
+    r = send_bake
+    assert_equal %i[start commit], ops, "one undo step for material + patches"
+    mat = @model.materials["Gravel (Anti-Tile)"]
+    assert mat, "new material"
+    assert_equal "Gravel (Anti-Tile)", r["material"]
+    assert_equal JPG, File.binread(mat.texture.filename), "image arrived intact"
+    assert_equal [TILE * 8, TILE * 8], [mat.texture.width, mat.texture.height], "bake size = 8 x texture"
+    assert_equal ["bake", "Gravel"], [mat.get_attribute(EXT::DICT, "type"), mat.get_attribute(EXT::DICT, "source")]
+    assert_equal 4, JSON.parse(mat.get_attribute(EXT::DICT, "bake"))["seed"]
+    assert_equal @gravel.texture.width, TILE, "source material untouched"
+    g = @model.entities.grep(Sketchup::Group).first
+    assert_equal "Gravel (Anti-Tile)", g.get_attribute(EXT::DICT, "source")
+    faces = g.entities.grep(Sketchup::Face)
+    assert faces.all? { |f| f.material == mat }, "patches painted with the bake"
+    assert_equal r["patches"], faces.size
+    assert faces.size.between?(50, 100), "26' 3\" patches on a 200' square: ~58 whole + edge pieces (got #{faces.size})"
+    assert_equal @gravel, face.material, "original face keeps its material"
+    assert_equal "original", face.get_attribute(EXT::DICT, "type")
+    assert_equal mat, @model.materials.current
+  end
+
+  def test_bake_in_a_group_finds_faces_by_their_current_material
+    d = Sketchup::ComponentDefinition.new("Group")
+    ground = rect(d.entities, 0, 0, 1200, 1200)
+    ground.material = @gravel
+    wall = rect(d.entities, 0, 0, 100, 100, 50)
+    wall.material = @model.materials["Plain"]
+    g = Sketchup::Group.new(d)
+    @model.entities << g
+    @model.selection.add(g)
+    r = send_bake
+    assert r["applied"]
+    assert_equal 1, r["faces"]
+    assert_nil wall.get_attribute(EXT::DICT, "type")
+  end
+
+  def test_bake_on_patch_groups_swaps_their_material
+    @model.selection.add(rect(@model.entities, 0, 0, 1200, 1200))
+    PM.apply("Gravel", settings)
+    g = @model.entities.grep(Sketchup::Group).first
+    @model.selection.clear
+    @model.selection.add(g)
+    @model.operations.clear
+    r = send_bake(rotate: false)
+    assert_equal %i[start commit], ops
+    assert_equal 1, r["groups"]
+    assert_equal "Gravel (Anti-Tile)", g.get_attribute(EXT::DICT, "source")
+    assert_equal 0, JSON.parse(g.get_attribute(EXT::DICT, "settings"))["rotation"], "rotation off follows the bake setting"
+  end
+
+  def test_bake_with_nothing_selected_only_makes_the_material
+    r = send_bake
+    assert_equal false, r["applied"]
+    assert @model.materials["Gravel (Anti-Tile)"]
+    assert_empty @model.entities.grep(Sketchup::Group)
+    r2 = send_bake(source: "Gravel (Anti-Tile)")
+    assert_equal "Gravel (Anti-Tile)2", r2["material"], "unique name; base name without a second suffix"
+    assert_equal TILE * 64, @model.materials["Gravel (Anti-Tile)2"].texture.width
+  end
+
+  def test_bake_finish_refuses_an_incomplete_transfer
+    BM.start({ "bytes" => 10, "chunks" => 2 })
+    BM.chunk(0, ["12345"].pack("m0"))
+    assert_raises(PM::UserError) { BM.finish({ "source" => "Gravel", "bake" => { "tiles" => 8 } }) }
+    assert_empty ops
+  end
+
+  def test_bake_selection_info
+    f = rect(@model.entities, 0, 0, 240, 120)
+    @model.selection.add(f)
+    i = BM.selection_info
+    assert_equal 1, i["faces"]
+    assert_in_delta 240 * 120, i["area"], 1e-6
+    assert_in_delta 240, i["extent"], 1e-6
+  end
+
   def test_errors
     e = assert_raises(PM::UserError) { PM.apply("Gravel", settings) }
     assert_match(/Select the faces/, e.message)

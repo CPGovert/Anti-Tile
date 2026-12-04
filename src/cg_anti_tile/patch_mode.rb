@@ -263,9 +263,13 @@ module CGTools
 
       # Patch-randomize the selection. Returns a summary hash, or nil if the
       # user said no to a warning.
-      def self.apply(material_name, settings)
+      # source_name: the material the faces are painted with now, when it differs
+      # from the one to paint the patches with (Bake: faces painted "Gravel" get
+      # "Gravel (Anti-Tile)"). op: false = run inside the caller's operation.
+      def self.apply(material_name, settings, source_name: nil, op: true)
         settings = Settings.patch(settings)
         material = find_material(material_name)
+        match = source_name ? (model.materials[source_name] || material) : material
         faces = selected_faces
         insts = selected_instances
         if faces.empty? && insts.empty?
@@ -279,22 +283,22 @@ module CGTools
                                     "so only the selected ones change. Continue?")
         end
 
-        datas_before = faces.map { |f| face_data(f, material) } +
-                       insts.flat_map { |i| instance_faces(i, material).map { |f| face_data(f, material) } }
+        datas_before = faces.map { |f| face_data(f, match) } +
+                       insts.flat_map { |i| instance_faces(i, match).map { |f| face_data(f, match) } }
         if datas_before.empty?
-          raise UserError, "The selected groups/components have no faces painted with \"#{material.name}\". " \
+          raise UserError, "The selected groups/components have no faces painted with \"#{match.name}\". " \
                            "Paint the ground with it first, or open the group and select the faces."
         end
         return nil unless warn_if_many(datas_before.sum { |d| estimate(d, material, settings) })
 
-        model.start_operation("Anti-Tile: Patch Randomize", true)
+        model.start_operation("Anti-Tile: Patch Randomize", true) if op
         begin
           shared.each(&:make_unique)
-          targets = faces + insts.flat_map { |i| instance_faces(i, material) }
+          targets = faces + insts.flat_map { |i| instance_faces(i, match) }
           groups = []
           patches = 0
           targets.each do |face|
-            data = face_data(face, material)
+            data = face_data(face, match)
             ents = face.parent.entities
             group = ents.add_group
             group.name = GROUP_NAME
@@ -306,9 +310,9 @@ module CGTools
             patches += n
           end
           show(:patches)
-          model.commit_operation
+          model.commit_operation if op
         rescue StandardError
-          model.abort_operation
+          model.abort_operation if op
           raise
         end
         model.selection.clear
@@ -320,7 +324,7 @@ module CGTools
 
       # Rebuild selected patch groups. new_seed: true = Re-randomize;
       # otherwise apply `settings` / `material_name` (Edit).
-      def self.rebuild(groups, new_seed: false, settings: nil, material_name: nil)
+      def self.rebuild(groups, new_seed: false, settings: nil, material_name: nil, op: true)
         groups = groups.select { |g| patch_group?(g) }
         raise UserError, "Select a patch group made by Anti-Tile first." if groups.empty?
         shared = groups.select { |g| g.definition.instances.size > 1 }
@@ -337,7 +341,7 @@ module CGTools
         end
         return nil unless warn_if_many(plans.sum { |_, d, m, s| estimate(d, m, s) })
 
-        model.start_operation(new_seed ? "Anti-Tile: Re-randomize" : "Anti-Tile: Edit Patches", true)
+        model.start_operation(new_seed ? "Anti-Tile: Re-randomize" : "Anti-Tile: Edit Patches", true) if op
         begin
           shared.each(&:make_unique)
           patches = 0
@@ -347,9 +351,9 @@ module CGTools
             store(g, data, material, s, n)
             patches += n
           end
-          model.commit_operation
+          model.commit_operation if op
         rescue StandardError
-          model.abort_operation
+          model.abort_operation if op
           raise
         end
         model.active_view.invalidate

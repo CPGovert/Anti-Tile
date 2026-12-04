@@ -3,6 +3,7 @@
 #
 #   logic/        pure Ruby (no SketchUp): random numbers, patch layouts, UV math
 #   patch_mode.rb Mode 1, Patch Randomizer: faces -> patch groups
+#   bake_mode.rb  Mode 2, Bake: receives the baked image, makes the material
 #   ui/           the panel (HtmlDialog)
 #
 # Bake mode (Mode 2) comes in Phase 2; its toolbar button opens the panel's
@@ -13,12 +14,12 @@ require 'json'
 
 module CGTools
   module AntiTile
-    VERSION = "0.1.3".freeze     # keep in step with ext.version and ui/app.js
+    VERSION = "0.2.0".freeze     # keep in step with ext.version and ui/app.js
     DICT    = "CGAntiTile".freeze # attribute dictionary on groups / materials
     TITLE   = "Anti-Tile".freeze
     MIN_SU  = 22                  # SketchUp 2022: Entities#build
 
-    %w[logic/rng logic/geom2d logic/frame logic/settings logic/layout logic/patches patch_mode].each do |f|
+    %w[logic/rng logic/geom2d logic/frame logic/settings logic/layout logic/patches patch_mode bake_mode].each do |f|
       require File.join(PLUGIN_DIR, f)
     end
 
@@ -102,9 +103,15 @@ module CGTools
       {
         "version" => VERSION, "tab" => tab, "su" => Sketchup.version.to_i,
         "materials" => material_list, "current" => default_material,
-        "selection" => selection_summary, "showing" => PatchMode.showing.to_s,
-        "settings" => PatchMode.saved_settings, "defaults" => Settings::PATCH_DEFAULTS,
+        "selection" => selection_summary, "showing" => PatchMode.showing.to_s, "bake_selection" => BakeMode.selection_info,
+        "settings" => PatchMode.saved_settings, "bake_settings" => saved_bake_settings, "defaults" => Settings::PATCH_DEFAULTS,
       }
+    end
+
+    def self.saved_bake_settings
+      JSON.parse(Sketchup.read_default(PLUGIN_ID, "bake_settings", "{}").to_s)
+    rescue JSON::ParserError
+      {}
     end
 
     PREVIEW_LIMIT = 5000
@@ -197,6 +204,20 @@ module CGTools
         js("done", r.merge("action" => "remove"))
         js("selection", selection_summary)
       end
+      # Bake: source texture, then the JPG in acked chunks, then finish.
+      cb("bakeSource") { |name| js("bakeSource", BakeMode.source_info(name).merge("url" => texture_url(name))) }
+      cb("bakeSelection") { js("bakeSelection", BakeMode.selection_info) }
+      cb("bakeStart") { |json| BakeMode.start(JSON.parse(json)); js("bakeAck", -1) }
+      cb("bakeChunk") { |i, data| js("bakeAck", BakeMode.chunk(i, data)) }
+      cb("bakeCancel") { BakeMode.cancel }
+      cb("bakeFinish") do |json|
+        r = BakeMode.finish(JSON.parse(json))
+        js("bakeDone", r)
+        js("materials", { "materials" => material_list, "current" => default_material })
+        js("selection", selection_summary)
+        js("bakeSelection", BakeMode.selection_info)
+      end
+      cb("bakeSave") { |json| Sketchup.write_default(PLUGIN_ID, "bake_settings", json) }
       cb("save") { |json| PatchMode.save_settings(JSON.parse(json)) }
       cb("log") { |msg| puts "#{TITLE}: #{msg}" }
       @dlg.show
@@ -210,6 +231,7 @@ module CGTools
         begin
           blk.call(*args)
         rescue PatchMode::UserError => e
+          BakeMode.cancel if name.start_with?("bake")
           js("error", e.message)
         rescue StandardError => e
           puts "#{TITLE} #{name}: #{e.class}: #{e.message}\n#{e.backtrace.first(8).join("\n")}"
@@ -267,7 +289,11 @@ module CGTools
     # Materials panel.
 
     class SelectionWatcher < Sketchup::SelectionObserver
-      def push; AntiTile.js("selection", AntiTile.selection_summary) if AntiTile.panel_open? end
+      def push
+        return unless AntiTile.panel_open?
+        AntiTile.js("selection", AntiTile.selection_summary)
+        AntiTile.js("bakeSelection", BakeMode.selection_info)
+      end
       def onSelectionBulkChange(_s) push end
       def onSelectionCleared(_s) push end
       def onSelectionAdded(_s, _e) push end
@@ -322,6 +348,7 @@ module CGTools
       unless groups.empty?
         menu.add_item("#{TITLE}: Re-randomize") { rerandomize_now }
         menu.add_item("#{TITLE}: Edit Settings...") { panel("patch") }
+        menu.add_item("#{TITLE}: Bake Non-Repeating Material...") { panel("bake") } unless ground
         menu.add_item("#{TITLE}: Remove Patches (restore original)") { remove_now }
       end
       menu.add_item("#{TITLE}: Toggle Originals / Patches") { guard("toggle") { toggle_now } } if model.layers[PatchMode::TAG_PATCHES]

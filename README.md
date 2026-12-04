@@ -9,8 +9,8 @@ it isn't meant for bricks, pavers, tiles or wood planks.
 |---|---|---|
 | ![](docs/preview_plain.png) | ![](docs/preview_random.png) | ![](docs/preview_mirror.png) |
 
-**Status: Phase 1.** Patch Randomizer works. *Bake Non-Repeating Material* is
-the next phase (its button already exists and says so).
+**Status: Phase 2.** Patch Randomizer and *Bake Non-Repeating Material* work.
+Phase 3 (PBR maps, re-bake, polish) is next.
 
 ## Install
 
@@ -119,6 +119,53 @@ texture's own seams); Mirror only would show them as lines.
   Twinmotion as a group named *Anti-Tile_patches*. A material swapped onto them
   in Twinmotion follows each patch's random position (good for gravel and grass,
   bad for brick or pavers).
+
+## Use: Bake Non-Repeating Material
+
+For big areas, especially zoomed-out SketchUp exports. It makes a new material
+whose texture covers a large area with no visible repeat, then puts it on the
+selected faces as patches, so the bake's own repeat doesn't show either.
+
+1. Select the ground (faces, a group, or existing patch groups).
+2. Click **Bake** (toolbar, Extensions > Anti-Tile, right-click, or the panel's
+   **Bake Material** tab).
+3. Pick the material and a **Surface**. No sizes to work out: the summary line
+   says how much ground the bake covers, how sharp it is and how many patches
+   it makes, for example *Bake covers 40' × 40' · as sharp as the original ·
+   about 25 patches · ≈ 20 MB*.
+4. Check the preview (*Anti-Tile*, *Plain repeat*, *Close-up*), then click
+   **Bake and apply** (20-40 seconds for 8K). One Ctrl+Z undoes it.
+
+The new material is called e.g. *Gravel (Anti-Tile)*. Your original material
+and faces aren't changed, so **Model shows: Original faces** still gives
+Twinmotion the clean originals. With nothing selected, Bake only makes the
+material. Selecting existing patch groups swaps their material for the bake.
+
+| Setting | What it does |
+|---|---|
+| Surface | Starting point: how big the blended pieces are, how soft the blend is, whether pieces turn. |
+| Detail | **Sharp** (default): the bake is as sharp as your original. **Balanced**: covers twice the ground, half the patches, a bit softer up close. |
+| 2K / 4K / 8K | Image size. 8K is best; 4K if SketchUp gets slow. |
+| More settings | Piece size, blend, rotate, seed, light/dark variation and grunge (both off by default). |
+
+How the size is chosen: the bake holds as many copies of your texture as fit at
+its original sharpness. An 8K bake of a 1K texture holds 8 × 8 copies (40' for a
+5' texture); of a 2K texture, 4 × 4; of a 512 px texture, 16 × 16.
+
+| Surface | Rotate | Blend | Piece size |
+|---|---|---|---|
+| Gravel | yes | crisp (25%) | 0.8 |
+| Dirt | yes | 35% | 0.7 |
+| Grass | yes | soft (45%) | 0.6 |
+| Asphalt | yes | 30% | 0.8 |
+| Concrete, broom finish | **no** | 30% | 0.9 |
+| Concrete slab | yes | 35% | 0.8 |
+
+Keep **Window > Preferences > Graphics > Use maximum texture size** on;
+otherwise SketchUp shows big textures blurry.
+
+There's also a standalone test page, `releases/bake_test.html`, that runs in any
+browser (no SketchUp) for trying textures and settings.
 
 ## For development
 

@@ -12,7 +12,7 @@ texture whose size is about 1 m (3' 3 3/8").
 ## Phase 1: Patch Randomizer
 
 ### 0. Install
-- [ ] Extension Manager > Install Extension > `cg_anti_tile-0.1.3.rbz`, then **restart SketchUp**.
+- [ ] Extension Manager > Install Extension > `cg_anti_tile-0.2.0.rbz`, then **restart SketchUp**.
 - [ ] An **Anti-Tile** toolbar shows four buttons: Patch Randomize, Bake, Re-randomize / Edit, Toggle Originals / Patches. Icons look right on your screen.
 - [ ] **Extensions > Anti-Tile** has the same four items plus *Re-randomize Selected Patch Groups*, *Show Patches*, *Show Original Faces* and *Remove Selected Patch Groups*.
 
@@ -87,10 +87,34 @@ the docs.
 ### 12. SketchUp 2022 (if available)
 - [ ] Installs and works. Older than 2022 should show *"needs SketchUp 2022 or newer"* and do nothing else.
 
-## Phase 2 and 3 (later)
-These are listed now so the checklist is complete. They'll be filled in when
-those phases ship:
-- Bake at 2K / 4K / 8K; file size estimate; live preview; seamless repeat of the baked result.
-- The baked material appears under Materials > In Model and can be painted, sampled with the eyedropper, edited, colorized and exported.
+## Phase 2: Bake (new in 0.2.0)
+Use your 200' test square painted with Gravel_01_1K (5'), and a 12" cube for scale.
+
+### 13. The Bake tab
+- [ ] Select the square, click **Bake** on the toolbar. The panel opens on **Bake Material** with Gravel_01_1K picked.
+- [ ] Under the material it says *Texture 5' × 5', 1024 × 1024 px*.
+- [ ] The summary says *Bake covers 40' × 40' · as sharp as the original · about … patches · ≈ … MB*.
+- [ ] **Balanced** changes it to 80' × 80' and 50% sharpness; **Sharp** goes back.
+- [ ] Preview: *Anti-Tile* (whole square, patches), *Plain repeat* (grid shows), *Close-up* (original | bake side by side, both sharp).
+- [ ] *Surface: Concrete, broom finish* turns **Rotate** off (More settings).
+
+### 14. Bake and apply
+- [ ] **Bake and apply** at 8K: progress bar, then *Made "Gravel_01_1K (Anti-Tile)" (40' square) and put on 1 face (… patches)*. How long did it take?
+- [ ] The square now has patches with the new material. Zoomed in next to the cube: stones the right size and as sharp as the original.
+- [ ] Zoomed out over the whole square: no grid, no repeat. Faint seams at patch edges? (send a screenshot)
+- [ ] **One Ctrl+Z** removes the patches *and* the new material.
+- [ ] The new material is in **Materials > In Model**, sized 40' × 40'. Your original Gravel_01_1K is unchanged.
+- [ ] **Model shows: Original faces** shows the plain original square with the original material.
+- [ ] Colour: does the bake match the original's colour now? (It now reads SketchUp's own copy of the texture, including any colour adjustment.)
+- [ ] Save, close and reopen the model: the baked material is still there (SketchUp keeps the image inside the .skp).
+
+### 15. Other cases
+- [ ] Nothing selected, **Bake material**: only the material is made.
+- [ ] Select an existing patch group, Bake: the group keeps its outline and gets the baked material.
+- [ ] A face inside a group: select the group, Bake: only faces painted with the material change.
+- [ ] Try 4K, and a different texture (grass).
+- [ ] Patch Randomizer tab: choose **Mirror only** with a patch size smaller than the texture: an amber warning suggests Random.
+
+## Phase 3 (later)
 - PBR material on SketchUp 2025+: normal, roughness and AO maps stay aligned.
 - Re-bake from stored settings; observer offers to re-bake when a source texture changes.

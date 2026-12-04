@@ -218,7 +218,10 @@
     // repeat shows as big light/dark spots in a grid.
     const fv = Math.max(1.5, bakeFt / Math.max(0.1, o.varSizeFt));
     const wb = waves(o.seed + 1000, fv, res / 4), wt = waves(o.seed + 2000, fv * 0.8, res / 4);
-    const fg = Math.max(1, Math.round(bakeFt / Math.max(0.1, o.grungeSizeFt)));
+    // Grunge blotches: the same wave sum (round, irregular shapes; the old
+    // value noise made angular, diamond-like blotches), cut off by a threshold.
+    const fg = Math.max(1.5, bakeFt / Math.max(0.1, o.grungeSizeFt));
+    const wg = o.grunge > 0 ? waves(o.seed + 3000, fg, res / 4) : null;
     const bri = new Float32Array(res * res), tint = new Float32Array(res * res), dirt = new Float32Array(res * res);
     const cover = o.grunge; // 0..1
     const t0 = 0.55 - cover * 1.1;
@@ -227,7 +230,7 @@
       if (o.brightness > 0) bri[p] = waveAt(wb, u, v);
       if (o.tint > 0) tint[p] = waveAt(wt, u, v);
       if (cover > 0) {
-        const n = fbm(o.seed + 3000, u, v, fg, 5, 0.55);
+        const n = waveAt(wg, u, v);
         dirt[p] = smoothstep(t0, t0 + 0.45, n);
       }
     }

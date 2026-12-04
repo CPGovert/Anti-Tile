@@ -2,7 +2,7 @@
    Ruby answers by calling App.<fn>(data). */
 (function () {
   "use strict";
-  const VERSION = "0.1.3"; // keep in step with main.rb VERSION and the loader's ext.version
+  const VERSION = "0.2.0"; // keep in step with main.rb VERSION and the loader's ext.version
   const $ = (id) => document.getElementById(id);
   const SU = typeof window.sketchup !== "undefined";
 
@@ -89,6 +89,12 @@
     $("modeNote").textContent = s.mode === "mirror"
       ? "Flips whole rows and columns of tiles. No seams on a seamless texture, but less variety."
       : "Each patch gets its own offset, rotation and scale. Breaks repetition best; small seams between patches.";
+    // Mirror with patches smaller than the texture makes obvious mirror-image
+    // shapes (Chris's test, 2' patches on a 5' texture).
+    const ratio = t ? (s.patch_size ? s.patch_size / t : +s.patch_tiles) : 1;
+    $("mirrorWarn").textContent = s.mode === "mirror" && ratio < 0.99
+      ? "Patch size is smaller than the texture: Mirror only will show mirror-image shapes. Use Random patches, or a patch size of at least 1 × texture."
+      : "";
   }
 
   function showSelection() {
@@ -147,6 +153,7 @@
     fillMaterials();
     showSettings();
     requestPreview();
+    if (window.BakeTab) BakeTab.materials(d.materials, d.current);
   }, 300);
 
   // ------------------------------------------------------------------ Ruby -> JS
@@ -166,6 +173,7 @@
       S.selection = state.selection || S.selection;
       showSelection();
       App.showing(state.showing || "patches");
+      if (window.BakeTab) BakeTab.init(state, { call, toast, $ });
       App.tab(state.tab || "patch");
       requestPreview();
     },
@@ -184,6 +192,7 @@
       $("tPatch").classList.toggle("on", !bake); $("tBake").classList.toggle("on", bake);
       $("pPatch").classList.toggle("on", !bake); $("pBake").classList.toggle("on", bake);
       if (!bake) showPreview();
+      else if (window.BakeTab) BakeTab.show();
     },
     selection(s) { S.selection = s; S.busy = false; showSelection(); requestPreview(); },
     // Pushed by Ruby whenever a material is picked, added or edited in the
@@ -216,7 +225,12 @@
       else toast(`${r.action === "rerandomize" ? "Re-randomized" : "Updated"} ${r.groups} group${r.groups === 1 ? "" : "s"} (seed ${r.seed}, ${r.patches} patches).`);
       if (r.check === false) toast("SketchUp placed the texture differently than expected. Please send a screenshot (see TESTING.md).", true, 12000);
     },
-    error(msg) { busy(false); toast(msg, true, 9000); },
+    error(msg) { busy(false); toast(msg, true, 9000); if (window.BakeTab) BakeTab.failed(); },
+    // Bake tab (bake_tab.js)
+    bakeSource(d) { BakeTab.source(d); },
+    bakeSelection(d) { BakeTab.selection(d); },
+    bakeAck(i) { BakeTab.ack(i); },
+    bakeDone(r) { BakeTab.done(r); App.showing("patches"); },
   };
   // Report any JS error to the Ruby Console instead of failing silently.
   Object.keys(App).forEach((k) => {

@@ -479,6 +479,55 @@ module Sketchup
     def parent; parent_entities.owner end
   end
 
+  # Materials made from an image file (Bake): Material#texture= takes a path
+  # or [path, width, height]; Materials#add makes names unique like SketchUp.
+  class Texture
+    attr_writer :image_width, :image_height
+    def image_width; @image_width || 1024 end
+    def image_height; @image_height || 1024 end
+    def size=(v) @width, @height = v.is_a?(Array) ? v : [v, v] end
+  end
+
+  class Material
+    def texture=(v)
+      return @texture = v if v.is_a?(Texture)
+      path, w, h = v.is_a?(Array) ? v : [v]
+      return @texture = nil if path.nil?
+      raise ArgumentError, "no such file #{path}" unless File.exist?(path)
+      @texture = Texture.new(w || 39, h || w || 39, path)
+    end
+  end
+
+  class Materials
+    alias_method :_add, :add
+    def add(name = "Material", texture = nil)
+      base, n, unique = name, 1, name
+      unique = "#{base}#{n += 1}" while self[unique]
+      _add(unique, texture)
+    end
+  end
+
+  class Face
+    # Planar area (outer loop minus holes), in square inches.
+    def area
+      ring = lambda do |pts|
+        n = [0.0, 0.0, 0.0]
+        pts.each_with_index do |a, i|
+          b = pts[(i + 1) % pts.size]
+          n[0] += a.y * b.z - a.z * b.y; n[1] += a.z * b.x - a.x * b.z; n[2] += a.x * b.y - a.y * b.x
+        end
+        Math.sqrt(n.sum { |c| c * c }) / 2
+      end
+      ls = loops.map { |l| l.vertices.map(&:position) }
+      ring.call(ls[0]) - ls[1..].sum { |l| ring.call(l) }
+    end
+    def bounds
+      pts = vertices.map(&:position)
+      Geom::BoundingBox.new(Geom::Point3d.new(pts.map(&:x).min, pts.map(&:y).min, pts.map(&:z).min),
+                            Geom::Point3d.new(pts.map(&:x).max, pts.map(&:y).max, pts.map(&:z).max))
+    end
+  end
+
   class View
     attr_reader :invalidated
     def invalidate; @invalidated = true; self end

@@ -11,6 +11,9 @@ js_path = glob.glob(os.path.join(ROOT, "src", "*", "ui", "bake.js"))[0]
 tag = '<script src="../src/%s/ui/bake.js"></script>' % os.path.basename(os.path.dirname(os.path.dirname(js_path)))
 assert tag in page, "script tag not found"
 page = page.replace(tag, "<script>\n" + open(js_path, encoding="utf-8").read() + "\n</script>")
+import re
+app = open(os.path.join(os.path.dirname(js_path), "app.js"), encoding="utf-8").read()
+page = page.replace("{{VERSION}}", re.search(r'const VERSION = "([^"]+)"', app).group(1))
 os.makedirs(os.path.join(ROOT, "dist"), exist_ok=True)
 out = os.path.join(ROOT, "dist", "bake_test.html")
 open(out, "w", encoding="utf-8").write(page)

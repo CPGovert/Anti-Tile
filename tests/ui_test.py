@@ -54,9 +54,11 @@ function gravel(seamless) {
 const MATS = [{ name: 'Gravel', label: 'Gravel', tile: [39.37, 39.37], size: '3\\' 3 3/8" x 3\\' 3 3/8"' },
               { name: 'Bad', label: 'Bad (not seamless)', tile: [39.37, 39.37], size: '3\\' 3 3/8"' }];
 window.MATS = MATS;
+window.__bakeSel = { faces: 1, groups: 0, area: 2400 * 2400, extent: 2400 };
 window.sketchup = {
   ready() { __calls.push('ready'); setTimeout(() => App.init({ version: window.__rubyVersion, tab: 'patch', materials: MATS, current: 'Gravel',
     selection: { faces: 1, instances: 0, groups: 0 }, settings: { patch_tiles: 3, seed: 4 },
+    bake_selection: window.__bakeSel, bake_settings: { outSize: 2048 },
     defaults: { mode: 'random', patch_size: null, patch_tiles: 1, offset: 100, rotation: 180, scale: 8, seed: 1 } }), 0); },
   preview(j) { const a = JSON.parse(j); __calls.push('preview:' + a.settings.mode); setTimeout(() => App.preview(__layouts[a.settings.mode]), 0); },
   texture(name) { __calls.push('texture:' + name); setTimeout(() => App.texture({ name, url: gravel(name === 'Gravel') }), 0); },
@@ -67,6 +69,15 @@ window.sketchup = {
   toggle(w) { __calls.push('toggle:' + w); setTimeout(() => App.showing({ showing: w, recreated: w === 'originals' ? 2 : 0 }), 0); },
   remove() { __calls.push('remove'); setTimeout(() => { App.done({ action: 'remove', removed: 1, restored: 1 }); App.selection({ faces: 0, instances: 0, groups: 0 }); }, 0); },
   save(j) { __calls.push('save'); },
+  // Bake: answers like bake_mode.rb, reassembling the chunks it receives.
+  bakeSource(name) { __calls.push('bakeSource:' + name); setTimeout(() => App.bakeSource({ name, tile: [60, 60], px: [256, 256], tile_text: "5' × 5'", baked: false, url: gravel(true) }), 0); },
+  bakeSelection() { App.bakeSelection(window.__bakeSel); },
+  bakeStart(j) { window.__job = Object.assign(JSON.parse(j), { parts: [] }); __calls.push('bakeStart'); setTimeout(() => App.bakeAck(-1), 0); },
+  bakeChunk(i, data) { __job.parts.push([i, data]); setTimeout(() => App.bakeAck(i), 0); },
+  bakeFinish(j) { __calls.push('bakeFinish'); window.__finish = JSON.parse(j);
+    setTimeout(() => App.bakeDone({ material: 'Gravel (Anti-Tile)', size: [480, 480], size_text: "40'", applied: true, faces: 1, patches: 31 }), 0); },
+  bakeCancel() { __calls.push('bakeCancel'); },
+  bakeSave(j) { __calls.push('bakeSave'); },
   log(m) { __calls.push('log:' + m); },
 };
 """ % json.dumps(LAYOUTS)
@@ -107,16 +118,16 @@ with sync_playwright() as p:
         pg.screenshot(path=os.path.join(shots, "panel_random.png"))
 
         pg.click("#vBefore"); pg.wait_for_timeout(100)
-        pg.locator(".preview").screenshot(path=os.path.join(shots, "preview_plain.png"))
+        pg.locator("#pPatch .preview").screenshot(path=os.path.join(shots, "preview_plain.png"))
         pg.click("#vAfter"); pg.uncheck("#showEdges"); pg.wait_for_timeout(100)
-        pg.locator(".preview").screenshot(path=os.path.join(shots, "preview_random.png"))
+        pg.locator("#pPatch .preview").screenshot(path=os.path.join(shots, "preview_random.png"))
         pg.check("#showEdges")
 
         pg.click("input[value=mirror]"); pg.wait_for_timeout(400)
         check("mirror mode dims offset/rotation/scale", "dim" in pg.get_attribute("#randomOnly", "class"))
         check("mirror mode previews mirror layout", "preview:mirror" in pg.evaluate("__calls"))
         pg.uncheck("#showEdges"); pg.wait_for_timeout(100)
-        pg.locator(".preview").screenshot(path=os.path.join(shots, "preview_mirror.png"))
+        pg.locator("#pPatch .preview").screenshot(path=os.path.join(shots, "preview_mirror.png"))
         pg.check("#showEdges")
         pg.click("input[value=random]")
 
@@ -157,9 +168,42 @@ with sync_playwright() as p:
         pg.click("#bReset"); pg.wait_for_timeout(100)
         check("Reset to defaults", pg.input_value("#seed") == "1" and pg.input_value("#scale") == "8" and "1.0 × texture (auto)" in pg.inner_text("#patchTiles"), pg.inner_text("#patchTiles"))
 
-        pg.click("#tBake")
-        check("Bake tab says it's coming", "next phase" in pg.inner_text("#pBake"))
+        # ---- Bake tab
+        pg.click("#tBake"); pg.wait_for_timeout(1500)
+        summ = pg.inner_text("#bkSummary")
+        check("bake asks Ruby for the source texture", "bakeSource:Gravel" in pg.evaluate("__calls"))
+        check("bake summary: size worked out from the material (2K / 256 px = 8 tiles = 40')", "40' × 40'" in summ and "as sharp as the original" in summ, summ)
+        check("bake summary: patch estimate for the selection", "patches" in summ, summ)
+        check("bake preview draws", pg.evaluate(CANVAS_VARIETY.replace("'cv'", "'bkCv'")) > 20)
+        pg.screenshot(path=os.path.join(shots, "panel_bake.png"))
+        pg.click("#dBalanced"); pg.wait_for_timeout(300)
+        check("Balanced covers twice the ground", "80' × 80'" in pg.inner_text("#bkSummary") and "50%" in pg.inner_text("#bkSummary"), pg.inner_text("#bkSummary"))
+        pg.click("#dSharp")
+        pg.select_option("#bkPreset", "broom"); pg.wait_for_timeout(200)
+        check("broom finish preset turns rotation off", not pg.is_checked("#bkRotate"))
+        pg.select_option("#bkPreset", "gravel")
+        for v in ("vbPlain", "vbClose"):
+            pg.click("#" + v); pg.wait_for_timeout(400)
+            check(f"bake preview view {v}", pg.evaluate(CANVAS_VARIETY.replace("'cv'", "'bkCv'")) > 20)
+        pg.click("#vbClose"); pg.wait_for_timeout(200)
+        pg.screenshot(path=os.path.join(shots, "panel_bake_close.png"))
+        pg.click("#vbBake")
+        check("button says what it will do", pg.inner_text("#bkGo") == "Bake and apply", pg.inner_text("#bkGo"))
+        pg.click("#bkGo"); pg.wait_for_function("window.__finish", timeout=60000); pg.wait_for_timeout(300)
+        job = pg.evaluate("__job"); fin = pg.evaluate("__finish")
+        import base64
+        raw = b"".join(base64.b64decode(d) for _, d in sorted(job["parts"]))
+        check("chunks arrive in order and add up to the JPG", [i for i, _ in job["parts"]] == list(range(job["chunks"])) and len(raw) == job["bytes"] and raw[:2] == b"\xff\xd8", f"{len(raw)} vs {job['bytes']}")
+        check("finish sends source, bake size and patch settings", fin["source"] == "Gravel" and fin["bake"]["tiles"] == 8 and fin["patch"]["patch_size"] is None and fin["patch"]["rotation"] == 180, str(fin)[:200])
+        check("bake result reported", "Gravel (Anti-Tile)" in pg.inner_text("#bkStatus"), pg.inner_text("#bkStatus"))
+        pg.evaluate("window.__bakeSel = { faces: 0, groups: 0, area: 0, extent: 0 }; sketchup.bakeSelection()"); pg.wait_for_timeout(100)
+        check("nothing selected: only makes the material", pg.inner_text("#bkGo") == "Bake material", pg.inner_text("#bkGo"))
         pg.click("#tPatch")
+        pg.click("input[value=mirror]"); pg.wait_for_timeout(200)
+        check("mirror at 1 x texture: no warning", pg.inner_text("#mirrorWarn") == "", pg.inner_text("#mirrorWarn"))
+        pg.evaluate("App.length({ inches: 20 })"); pg.wait_for_timeout(200)  # half the 39.37" texture
+        check("mirror with patches smaller than the texture warns", "mirror-image" in pg.inner_text("#mirrorWarn"), pg.inner_text("#mirrorWarn"))
+        pg.click("input[value=random]")
         check(f"no page errors (Ruby v{ruby_version})", not errs, "; ".join(errs))
         pg.close()
     b.close()

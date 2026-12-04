@@ -31,10 +31,12 @@ change data he imported (warn heavily first); numbering 0001, 0002…
 src/cg_anti_tile.rb              loader: registers the extension; ext.version   <- version 1
 src/cg_anti_tile/main.rb         commands, menus, panel callbacks; VERSION      <- version 2
 src/cg_anti_tile/patch_mode.rb   Mode 1 on the SketchUp side (faces -> patch groups)
+src/cg_anti_tile/bake_mode.rb    Mode 2 on the SketchUp side (chunks -> JPG -> material -> patches)
 src/cg_anti_tile/logic/          PURE Ruby, no SketchUp calls: rng, geom2d, frame,
                                  settings, layout (Voronoi / mirror stripes, UV maps)
 src/cg_anti_tile/ui/             index.html, app.js (VERSION), preview.js     <- version 3
                                  bake.js: Phase 2 bake algorithm (no DOM; browser + Node)
+                                 bake_tab.js: Bake tab (auto sizes, presets, preview, transfer)
 src/cg_anti_tile/icons/          patch / bake / rerandom / toggle: SVG + 24px PNG
 tools/build.py                   src/ -> dist/<id>-<version>.rbz  (--check, --release)
 tools/render_icons.py            SVG -> PNG + docs/icons.png preview sheet
@@ -135,6 +137,12 @@ root. Extension Manager → Install Extension installs it.
   a 200'-wide export needs ~10). CPU 8K bake ~20 s in Chromium.
   **Shrink the source to the bake's px/tile first** (`modelFor`): point-sampling
   a sharper source aliased into grainy worms.
+- **No maths for Chris (0.2.0):** texture size comes from the material; bake
+  tiles = round(output px / source px) (Sharp) or x2 (Balanced), 2..64; the bake
+  goes on patches of its own size (patch_tiles 1, auto). Bake = one operation:
+  material + `PatchMode.apply(..., source_name:, op: false)` (faces found by their
+  current material, painted with the bake). Source read with `Texture#write(path,
+  true)` so SketchUp colour adjustments carry into the bake.
 - ruby.sketchup.com is on the environment's allowed hosts: check API names there.
 - Template bug noticed: `new_extension.py` also rewrites CLAUDE.md's "has it been
   renamed?" sentence, so it names the new file. Fix in the template.

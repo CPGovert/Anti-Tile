@@ -31,6 +31,12 @@
   .warnline:empty { display: none; }
   .modes { display: flex; gap: 14px; }
   .dim { opacity: .4; pointer-events: none; }
+  details summary { cursor: pointer; color: var(--accent); margin: 8px 0; }
+  .sub { font-weight: 600; margin: 12px 0 6px; }
+  .summary { background: #eef4fb; border-radius: 4px; padding: 7px 10px; margin: 2px 0 10px; line-height: 1.45; }
+  .summary b { font-weight: 600; }
+  progress { width: 100%; margin-top: 8px; }
+  .selbox { padding: 7px 10px; background: #eef4fb; border-radius: 4px; margin-bottom: 10px; }
   #sel { padding: 7px 10px; background: #eef4fb; border-radius: 4px; margin-bottom: 10px; }
   #sel.edit { background: #fff4e0; }
   .preview { position: relative; background: #2b2f36; border-radius: 4px; overflow: hidden; margin: 4px 0 6px; }
@@ -68,6 +74,7 @@
     </div>
   </div>
   <div class="row"><label></label><span class="note" id="modeNote"></span></div>
+  <div class="warnline" id="mirrorWarn"></div>
 
   <div class="row"><label for="patchSize">Patch size</label><input type="text" id="patchSize"><span class="note" id="patchTiles"></span></div>
   <div id="randomOnly">
@@ -102,16 +109,59 @@
 </section>
 
 <section id="pBake">
-  <p><b>Bake Non-Repeating Material</b> comes in the next phase.</p>
-  <p class="note">It will make a new material (for example "Gravel (Anti-Tile 4K)") from the
-    selected one, with a large texture that has no visible repeat and no seams. Your original
-    material won't be changed.</p>
-  <p class="note">Tip for later: SketchUp shrinks big textures on screen unless
-    <b>Window &gt; Preferences &gt; Graphics &gt; Use maximum texture size</b> is on.</p>
+  <div id="bkSel" class="selbox">Nothing selected</div>
+  <div class="row"><label for="bkMaterial">Material</label><select id="bkMaterial"></select></div>
+  <div class="row"><label></label><span class="note" id="bkTile"></span></div>
+  <div class="row"><label for="bkPreset">Surface</label><select id="bkPreset">
+    <option value="gravel">Gravel</option><option value="dirt">Dirt</option><option value="grass">Grass</option>
+    <option value="asphalt">Asphalt</option><option value="broom">Concrete, broom finish</option><option value="slab">Concrete slab</option></select></div>
+  <div class="row"><label>Detail</label>
+    <div class="seg"><button id="dSharp" class="on" title="As sharp as the original texture">Sharp</button><button id="dBalanced" title="Covers twice the ground, a little softer up close">Balanced</button></div>
+    <select id="bkOut" style="flex:none"><option value="2048">2K</option><option value="4096">4K</option><option value="8192" selected>8K</option></select>
+  </div>
+  <div class="summary" id="bkSummary"></div>
+
+  <div class="row" style="justify-content: space-between">
+    <div class="seg"><button id="vbBake" class="on">Anti-Tile</button><button id="vbPlain">Plain repeat</button><button id="vbClose">Close-up</button></div>
+  </div>
+  <div class="preview"><canvas id="bkCv"></canvas><span class="tag" id="bkTag"></span></div>
+
+  <details id="bkMore">
+    <summary>More settings</summary>
+    <div class="row"><label for="bkCell">Piece size</label><input type="range" id="bkCell" min="0.25" max="1" step="0.05"><span class="val" id="bkCellV"></span></div>
+    <div class="row"><label for="bkSoft">Blend</label><input type="range" id="bkSoft" min="0" max="1" step="0.05"><span class="val" id="bkSoftV"></span></div>
+    <div class="row"><label for="bkRotate">Rotate</label><input type="checkbox" id="bkRotate"><span class="note">off for directional textures (broom finish, mowing stripes)</span></div>
+    <div class="row"><label for="bkSeed">Seed</label><input type="number" id="bkSeed" min="0" step="1"><button class="small" id="bkDice">&#127922; New seed</button></div>
+    <div class="sub">Light / dark variation <span class="note">(off = 0)</span></div>
+    <div class="row"><label for="bkBri">Brightness</label><input type="range" id="bkBri" min="0" max="20" step="1"><span class="val" id="bkBriV"></span></div>
+    <div class="row"><label for="bkTint">Warm / cool</label><input type="range" id="bkTint" min="0" max="10" step="1"><span class="val" id="bkTintV"></span></div>
+    <div class="row"><label for="bkVar">Size</label><input type="range" id="bkVar" min="2" max="20" step="1"><span class="val" id="bkVarV"></span></div>
+    <div class="sub">Grunge <span class="note">(dirt / wear; off = 0)</span></div>
+    <div class="row"><label for="bkGrunge">Amount</label><input type="range" id="bkGrunge" min="0" max="100" step="1"><span class="val" id="bkGrungeV"></span></div>
+    <div class="row"><label for="bkGStr">Strength</label><input type="range" id="bkGStr" min="0" max="100" step="1"><span class="val" id="bkGStrV"></span></div>
+    <div class="row"><label for="bkGSize">Size</label><input type="range" id="bkGSize" min="1" max="15" step="1"><span class="val" id="bkGSizeV"></span></div>
+    <div class="row"><label for="bkGColor">Colour</label><input type="color" id="bkGColor"><span class="note">grey = neutral darkening</span></div>
+    <p class="note">Variation and grunge are kept under the bake's size so they don't show at the patch edges.</p>
+  </details>
+
+  <div class="actions">
+    <button id="bkReset">Reset to defaults</button>
+    <span class="spacer"></span>
+    <button id="bkGo" class="primary" disabled>Bake</button>
+  </div>
+  <progress id="bkProg" value="0" max="1" hidden></progress>
+  <div class="note" id="bkStatus"></div>
+  <hr>
+  <p class="note">Makes a new material, for example "Gravel (Anti-Tile)", and puts it on the selected faces as patches
+    (one Ctrl+Z undoes it). Your original material and faces aren't changed; <b>Model shows: Original faces</b>
+    still gives Twinmotion the clean originals. With nothing selected it only makes the material.</p>
+  <p class="note">Keep <b>Window &gt; Preferences &gt; Graphics &gt; Use maximum texture size</b> on, or SketchUp shows big textures blurry.</p>
 </section>
 </main>
 <div id="toast"></div>
 <script src="preview.js"></script>
+<script src="bake.js"></script>
+<script src="bake_tab.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
